@@ -1,0 +1,451 @@
+import { User } from 'firebase/auth';
+import {
+  collection,
+  deleteDoc,
+  doc,
+  getDoc,
+  limit,
+  onSnapshot,
+  query,
+  serverTimestamp,
+  setDoc,
+  updateDoc,
+  where,
+  writeBatch,
+} from 'firebase/firestore';
+import { db } from '../firebase';
+import { handleFirestoreError, OperationType } from '../lib/firestoreError';
+import { makeSafeDocId } from '../lib/formatters';
+import { ImportedProductRow } from '../lib/excelUtils';
+import { ADMIN_EMAIL, Category, DEFAULT_CATEGORIES, Product, Sale, StockSource, STORE_ID } from '../types';
+
+export async function checkIsStoreAuthorized(user: User): Promise<boolean> {
+  if (user.email === ADMIN_EMAIL && user.emailVerified) {
+    return true;
+  }
+  try {
+    const memberSnap = await getDoc(doc(db, 'storeMembers', user.uid));
+    return memberSnap.exists();
+  } catch {
+    return false;
+  }
+}
+
+export async function ensureUserProfileAndCategories(user: User): Promise<void> {
+  if (!user.emailVerified) return;
+
+  const userRef = doc(db, 'users', user.uid);
+  try {
+    const snap = await getDoc(userRef);
+    if (!snap.exists()) {
+      const displayName = (user.displayName || user.email?.split('@')[0] || 'Petugas').slice(0, 100);
+      await setDoc(userRef, {
+        uid: user.uid,
+        email: (user.email || 'user@kdkmp.id').slice(0, 150),
+        displayName,
+        role: user.email === ADMIN_EMAIL ? 'admin' : 'staff',
+        createdAt: serverTimestamp(),
+        updatedAt: serverTimestamp(),
+      });
+    }
+  } catch (error) {
+    handleFirestoreError(error, OperationType.WRITE, `users/${user.uid}`);
+  }
+
+  const metaRef = doc(db, 'userMeta', user.uid);
+  try {
+    const metaSnap = await getDoc(metaRef);
+    if (!metaSnap.exists() || !metaSnap.data()?.seededCategories) {
+      const batch = writeBatch(db);
+      for (const cat of DEFAULT_CATEGORIES) {
+        const catId = makeSafeDocId('cat');
+        batch.set(doc(db, 'categories', catId), {
+          name: cat.name.slice(0, 80),
+          description: cat.description.slice(0, 200),
+          storeId: STORE_ID,
+          ownerId: user.uid,
+          createdAt: serverTimestamp(),
+          updatedAt: serverTimestamp(),
+        });
+      }
+      batch.set(metaRef, {
+        seededCategories: true,
+        updatedAt: serverTimestamp(),
+      });
+      await batch.commit();
+    }
+  } catch (error) {
+    handleFirestoreError(error, OperationType.WRITE, `userMeta/${user.uid}`);
+  }
+}
+
+export function subscribeCategories(
+  user: User,
+  isStoreAuthorized: boolean,
+  onData: (items: Category[]) => void,
+  onError: (err: Error) => void
+) {
+  const colRef = collection(db, 'categories');
+  const q = isStoreAuthorized
+    ? query(colRef, where('storeId', '==', STORE_ID), limit(100))
+    : query(colRef, where('ownerId', '==', user.uid), limit(100));
+
+  return onSnapshot(
+    q,
+    (snapshot) => {
+      const list: Category[] = snapshot.docs.map((d) => ({
+        id: d.id,
+        ...(d.data() as Omit<Category, 'id'>),
+      }));
+      list.sort((a, b) => a.name.localeCompare(b.name, 'id'));
+      onData(list);
+    },
+    (error) => {
+      try {
+        handleFirestoreError(error, OperationType.LIST, 'categories');
+      } catch (wrapped) {
+        onError(wrapped as Error);
+      }
+    }
+  );
+}
+
+export function subscribeProducts(
+  user: User,
+  isStoreAuthorized: boolean,
+  onData: (items: Product[]) => void,
+  onError: (err: Error) => void
+) {
+  const colRef = collection(db, 'products');
+  const q = isStoreAuthorized
+    ? query(colRef, where('storeId', '==', STORE_ID), limit(500))
+    : query(colRef, where('ownerId', '==', user.uid), limit(500));
+
+  return onSnapshot(
+    q,
+    (snapshot) => {
+      const list: Product[] = snapshot.docs.map((d) => ({
+        id: d.id,
+        ...(d.data() as Omit<Product, 'id'>),
+      }));
+      list.sort((a, b) => a.name.localeCompare(b.name, 'id'));
+      onData(list);
+    },
+    (error) => {
+      try {
+        handleFirestoreError(error, OperationType.LIST, 'products');
+      } catch (wrapped) {
+        onError(wrapped as Error);
+      }
+    }
+  );
+}
+
+export function subscribeSales(
+  user: User,
+  isStoreAuthorized: boolean,
+  onData: (items: Sale[]) => void,
+  onError: (err: Error) => void
+) {
+  const colRef = collection(db, 'sales');
+  const q = isStoreAuthorized
+    ? query(colRef, where('storeId', '==', STORE_ID), limit(300))
+    : query(colRef, where('ownerId', '==', user.uid), limit(300));
+
+  return onSnapshot(
+    q,
+    (snapshot) => {
+      const list: Sale[] = snapshot.docs.map((d) => ({
+        id: d.id,
+        ...(d.data() as Omit<Sale, 'id'>),
+      }));
+      list.sort((a, b) => {
+        const ta = a.createdAt?.toMillis() ?? 0;
+        const tb = b.createdAt?.toMillis() ?? 0;
+        return tb - ta;
+      });
+      onData(list);
+    },
+    (error) => {
+      try {
+        handleFirestoreError(error, OperationType.LIST, 'sales');
+      } catch (wrapped) {
+        onError(wrapped as Error);
+      }
+    }
+  );
+}
+
+export async function createCategory(
+  user: User,
+  input: { name: string; description: string }
+): Promise<void> {
+  const catId = makeSafeDocId('cat');
+  const path = `categories/${catId}`;
+  try {
+    await setDoc(doc(db, 'categories', catId), {
+      name: input.name.trim().slice(0, 80),
+      description: input.description.trim().slice(0, 200),
+      storeId: STORE_ID,
+      ownerId: user.uid,
+      createdAt: serverTimestamp(),
+      updatedAt: serverTimestamp(),
+    });
+  } catch (error) {
+    handleFirestoreError(error, OperationType.CREATE, path);
+  }
+}
+
+export async function updateCategory(
+  categoryId: string,
+  input: { name: string; description: string }
+): Promise<void> {
+  const path = `categories/${categoryId}`;
+  try {
+    await updateDoc(doc(db, 'categories', categoryId), {
+      name: input.name.trim().slice(0, 80),
+      description: input.description.trim().slice(0, 200),
+      updatedAt: serverTimestamp(),
+    });
+  } catch (error) {
+    handleFirestoreError(error, OperationType.UPDATE, path);
+  }
+}
+
+export async function deleteCategory(categoryId: string): Promise<void> {
+  const path = `categories/${categoryId}`;
+  try {
+    await deleteDoc(doc(db, 'categories', categoryId));
+  } catch (error) {
+    handleFirestoreError(error, OperationType.DELETE, path);
+  }
+}
+
+export interface ProductInput {
+  name: string;
+  barcode: string;
+  category: string;
+  isiPerKarton: number;
+  stokGudang: number;
+  stokDisplay: number;
+  minStok: number;
+  hargaBeli: number;
+  hargaJual: number;
+}
+
+function normalizeProductPayload(input: ProductInput) {
+  return {
+    name: input.name.trim().slice(0, 150),
+    barcode: input.barcode.trim().slice(0, 64),
+    category: (input.category.trim() || 'Lain-lain').slice(0, 80),
+    isiPerKarton: Math.min(100000, Math.max(1, Math.round(input.isiPerKarton || 1))),
+    stokGudang: Math.min(10000000, Math.max(0, Math.round(input.stokGudang || 0))),
+    stokDisplay: Math.min(10000000, Math.max(0, Math.round(input.stokDisplay || 0))),
+    minStok: Math.min(1000000, Math.max(0, Math.round(input.minStok ?? 5))),
+    hargaBeli: Math.min(1000000000, Math.max(0, Number(input.hargaBeli || 0))),
+    hargaJual: Math.min(1000000000, Math.max(0, Number(input.hargaJual || 0))),
+  };
+}
+
+export async function createProduct(user: User, input: ProductInput): Promise<void> {
+  const prodId = makeSafeDocId('prd');
+  const path = `products/${prodId}`;
+  const clean = normalizeProductPayload(input);
+  try {
+    await setDoc(doc(db, 'products', prodId), {
+      ...clean,
+      storeId: STORE_ID,
+      ownerId: user.uid,
+      createdAt: serverTimestamp(),
+      updatedAt: serverTimestamp(),
+    });
+  } catch (error) {
+    handleFirestoreError(error, OperationType.CREATE, path);
+  }
+}
+
+export async function updateProduct(productId: string, input: ProductInput): Promise<void> {
+  const path = `products/${productId}`;
+  const clean = normalizeProductPayload(input);
+  try {
+    await updateDoc(doc(db, 'products', productId), {
+      ...clean,
+      updatedAt: serverTimestamp(),
+    });
+  } catch (error) {
+    handleFirestoreError(error, OperationType.UPDATE, path);
+  }
+}
+
+export async function deleteProduct(productId: string): Promise<void> {
+  const path = `products/${productId}`;
+  try {
+    await deleteDoc(doc(db, 'products', productId));
+  } catch (error) {
+    handleFirestoreError(error, OperationType.DELETE, path);
+  }
+}
+
+export async function importProductsBatch(
+  user: User,
+  rows: ImportedProductRow[],
+  existingProducts: Product[],
+  existingCategories: Category[]
+): Promise<{ created: number; updated: number }> {
+  const byBarcode = new Map<string, Product>();
+  for (const p of existingProducts) {
+    byBarcode.set(p.barcode.trim().toLowerCase(), p);
+  }
+
+  const knownCategories = new Set(existingCategories.map((c) => c.name.trim().toLowerCase()));
+  const newCategoryNames = new Set<string>();
+
+  for (const row of rows) {
+    const catLower = row.category.trim().toLowerCase();
+    if (catLower && !knownCategories.has(catLower)) {
+      newCategoryNames.add(row.category.trim().slice(0, 80));
+      knownCategories.add(catLower);
+    }
+  }
+
+  let created = 0;
+  let updated = 0;
+
+  // Chunk writes into batches of 350 operations
+  const ops: Array<(batch: ReturnType<typeof writeBatch>) => void> = [];
+
+  for (const catName of newCategoryNames) {
+    const catId = makeSafeDocId('cat');
+    ops.push((batch) => {
+      batch.set(doc(db, 'categories', catId), {
+        name: catName,
+        description: 'Kategori hasil impor Excel',
+        storeId: STORE_ID,
+        ownerId: user.uid,
+        createdAt: serverTimestamp(),
+        updatedAt: serverTimestamp(),
+      });
+    });
+  }
+
+  for (const row of rows) {
+    const clean = normalizeProductPayload(row);
+    const match = byBarcode.get(clean.barcode.toLowerCase());
+    if (match) {
+      updated++;
+      ops.push((batch) => {
+        batch.update(doc(db, 'products', match.id), {
+          ...clean,
+          updatedAt: serverTimestamp(),
+        });
+      });
+    } else {
+      created++;
+      const prodId = makeSafeDocId('prd');
+      ops.push((batch) => {
+        batch.set(doc(db, 'products', prodId), {
+          ...clean,
+          storeId: STORE_ID,
+          ownerId: user.uid,
+          createdAt: serverTimestamp(),
+          updatedAt: serverTimestamp(),
+        });
+      });
+    }
+  }
+
+  try {
+    for (let i = 0; i < ops.length; i += 350) {
+      const batch = writeBatch(db);
+      const slice = ops.slice(i, i + 350);
+      for (const fn of slice) {
+        fn(batch);
+      }
+      await batch.commit();
+    }
+    return { created, updated };
+  } catch (error) {
+    handleFirestoreError(error, OperationType.WRITE, 'products/import');
+  }
+}
+
+export async function recordSaleBatch(
+  user: User,
+  product: Product,
+  qty: number,
+  stockSource: StockSource,
+  note: string
+): Promise<void> {
+  const safeQty = Math.max(1, Math.round(qty));
+  const available = stockSource === 'display' ? product.stokDisplay : product.stokGudang;
+  if (safeQty > available) {
+    throw new Error(
+      `Stok ${stockSource === 'display' ? 'Display' : 'Gudang'} tidak mencukupi (tersedia ${available}).`
+    );
+  }
+
+  const saleId = makeSafeDocId('sls');
+  const total = safeQty * product.hargaJual;
+  const profit = safeQty * (product.hargaJual - product.hargaBeli);
+  const cashierName = (user.displayName || user.email?.split('@')[0] || 'Petugas').slice(0, 100);
+
+  try {
+    const batch = writeBatch(db);
+    batch.set(doc(db, 'sales', saleId), {
+      productId: product.id,
+      productName: product.name.slice(0, 150),
+      barcode: product.barcode.slice(0, 64),
+      qty: safeQty,
+      stockSource,
+      hargaJual: product.hargaJual,
+      hargaBeli: product.hargaBeli,
+      total,
+      profit,
+      note: note.trim().slice(0, 250),
+      cashierName,
+      storeId: STORE_ID,
+      ownerId: user.uid,
+      createdAt: serverTimestamp(),
+      updatedAt: serverTimestamp(),
+    });
+
+    batch.update(doc(db, 'products', product.id), {
+      stokDisplay: stockSource === 'display' ? product.stokDisplay - safeQty : product.stokDisplay,
+      stokGudang: stockSource === 'gudang' ? product.stokGudang - safeQty : product.stokGudang,
+      updatedAt: serverTimestamp(),
+    });
+
+    await batch.commit();
+  } catch (error) {
+    handleFirestoreError(error, OperationType.WRITE, `sales/${saleId}`);
+  }
+}
+
+export async function deleteSale(saleId: string): Promise<void> {
+  const path = `sales/${saleId}`;
+  try {
+    await deleteDoc(doc(db, 'sales', saleId));
+  } catch (error) {
+    handleFirestoreError(error, OperationType.DELETE, path);
+  }
+}
+
+export async function addStoreMember(
+  adminUser: User,
+  memberUid: string,
+  label: string
+): Promise<void> {
+  const cleanUid = memberUid.trim();
+  const path = `storeMembers/${cleanUid}`;
+  try {
+    await setDoc(doc(db, 'storeMembers', cleanUid), {
+      uid: cleanUid,
+      label: label.trim().slice(0, 100) || 'Petugas Toko',
+      addedBy: adminUser.uid,
+      createdAt: serverTimestamp(),
+      updatedAt: serverTimestamp(),
+    });
+  } catch (error) {
+    handleFirestoreError(error, OperationType.WRITE, path);
+  }
+}

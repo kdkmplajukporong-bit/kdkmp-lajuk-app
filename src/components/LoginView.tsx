@@ -1,0 +1,386 @@
+import React, { useState } from 'react';
+import {
+  createUserWithEmailAndPassword,
+  GoogleAuthProvider,
+  sendEmailVerification,
+  sendPasswordResetEmail,
+  signInWithEmailAndPassword,
+  signInWithPopup,
+  signOut,
+  updateProfile,
+  User,
+} from 'firebase/auth';
+import { AlertCircle, CheckCircle2, Eye, EyeOff, Lock, LogOut, Mail, RefreshCw, ShieldCheck, Store } from 'lucide-react';
+import { auth, firebaseProjectId } from '../firebase';
+
+interface LoginViewProps {
+  onNotify: (type: 'success' | 'error' | 'info', message: string) => void;
+}
+
+export const LoginView: React.FC<LoginViewProps> = ({ onNotify }) => {
+  const [mode, setMode] = useState<'login' | 'register'>('login');
+  const [displayName, setDisplayName] = useState('');
+  const [email, setEmail] = useState('');
+  const [password, setPassword] = useState('');
+  const [showPassword, setShowPassword] = useState(false);
+  const [loading, setLoading] = useState(false);
+  const [errorMsg, setErrorMsg] = useState<string | null>(null);
+  const [needsProviderEnable, setNeedsProviderEnable] = useState(false);
+
+  const mapAuthError = (err: unknown): string => {
+    const code = (err as { code?: string })?.code || '';
+    switch (code) {
+      case 'auth/operation-not-allowed':
+        setNeedsProviderEnable(true);
+        return 'Login Email & Password belum diaktifkan di Firebase Console proyek ini. Aktifkan di menu Authentication > Sign-in method, atau gunakan tombol Masuk dengan Google di bawah.';
+      case 'auth/invalid-credential':
+      case 'auth/wrong-password':
+      case 'auth/user-not-found':
+        return 'Email atau password salah. Periksa kembali data login Anda.';
+      case 'auth/email-already-in-use':
+        return 'Email ini sudah terdaftar. Silakan pindah ke tab Masuk.';
+      case 'auth/weak-password':
+        return 'Password minimal 6 karakter.';
+      case 'auth/invalid-email':
+        return 'Format email tidak valid.';
+      case 'auth/too-many-requests':
+        return 'Terlalu banyak percobaan login. Tunggu beberapa saat lalu coba lagi.';
+      case 'auth/popup-closed-by-user':
+        return 'Jendela login Google ditutup sebelum selesai.';
+      default:
+        return err instanceof Error ? err.message : 'Gagal memproses login.';
+    }
+  };
+
+  const handleSubmit = async (e: React.FormEvent) => {
+    e.preventDefault();
+    setErrorMsg(null);
+    setNeedsProviderEnable(false);
+
+    if (!email.trim() || !password) {
+      setErrorMsg('Email dan password wajib diisi.');
+      return;
+    }
+
+    setLoading(true);
+    try {
+      if (mode === 'login') {
+        await signInWithEmailAndPassword(auth, email.trim(), password);
+        onNotify('success', 'Berhasil masuk ke akun.');
+      } else {
+        const cred = await createUserWithEmailAndPassword(auth, email.trim(), password);
+        if (displayName.trim()) {
+          await updateProfile(cred.user, { displayName: displayName.trim().slice(0, 100) });
+        }
+        await sendEmailVerification(cred.user);
+        onNotify('info', 'Akun dibuat. Link verifikasi telah dikirim ke email Anda.');
+      }
+    } catch (err) {
+      setErrorMsg(mapAuthError(err));
+    } finally {
+      setLoading(false);
+    }
+  };
+
+  const handleGoogleLogin = async () => {
+    setErrorMsg(null);
+    setNeedsProviderEnable(false);
+    setLoading(true);
+    try {
+      const provider = new GoogleAuthProvider();
+      await signInWithPopup(auth, provider);
+      onNotify('success', 'Berhasil masuk dengan akun Google.');
+    } catch (err) {
+      setErrorMsg(mapAuthError(err));
+    } finally {
+      setLoading(false);
+    }
+  };
+
+  const handleForgotPassword = async () => {
+    if (!email.trim()) {
+      setErrorMsg('Masukkan alamat email Anda terlebih dahulu untuk reset password.');
+      return;
+    }
+    setErrorMsg(null);
+    setLoading(true);
+    try {
+      await sendPasswordResetEmail(auth, email.trim());
+      onNotify('success', 'Email reset password telah dikirim ke ' + email.trim());
+    } catch (err) {
+      setErrorMsg(mapAuthError(err));
+    } finally {
+      setLoading(false);
+    }
+  };
+
+  return (
+    <div className="min-h-screen bg-slate-50 flex flex-col justify-center items-center p-4 sm:p-6">
+      <div className="w-full max-w-md bg-white rounded-3xl border border-slate-200 shadow-sm overflow-hidden">
+        {/* Red & White Brand Banner */}
+        <div className="bg-red-600 px-6 py-7 text-white text-center">
+          <div className="w-14 h-14 mx-auto mb-3 rounded-2xl bg-white text-red-600 flex items-center justify-center shadow-sm">
+            <Store className="w-7 h-7" />
+          </div>
+          <h1 className="text-xl font-extrabold tracking-tight">KDKMP GLAGAHARUM</h1>
+          <p className="text-xs text-red-100 mt-1">Sistem Stok Barang &amp; Penjualan</p>
+        </div>
+
+        <div className="p-6">
+          {/* Mode Switcher */}
+          <div className="grid grid-cols-2 gap-1 p-1 bg-slate-100 rounded-xl mb-5">
+            <button
+              type="button"
+              onClick={() => {
+                setMode('login');
+                setErrorMsg(null);
+              }}
+              className={`min-h-[44px] text-sm font-semibold rounded-lg transition-colors ${
+                mode === 'login'
+                  ? 'bg-white text-red-600 shadow-xs'
+                  : 'text-slate-600 hover:text-slate-900'
+              }`}
+            >
+              Masuk
+            </button>
+            <button
+              type="button"
+              onClick={() => {
+                setMode('register');
+                setErrorMsg(null);
+              }}
+              className={`min-h-[44px] text-sm font-semibold rounded-lg transition-colors ${
+                mode === 'register'
+                  ? 'bg-white text-red-600 shadow-xs'
+                  : 'text-slate-600 hover:text-slate-900'
+              }`}
+            >
+              Daftar Akun
+            </button>
+          </div>
+
+          {errorMsg && (
+            <div className="mb-4 p-3.5 rounded-xl bg-red-50 border border-red-200 text-red-800 text-xs leading-relaxed flex gap-2.5">
+              <AlertCircle className="w-4 h-4 text-red-600 shrink-0 mt-0.5" />
+              <div>
+                <p>{errorMsg}</p>
+                {needsProviderEnable && (
+                  <div className="mt-2 pt-2 border-t border-red-200 text-red-700 space-y-1">
+                    <p className="font-semibold">Cara aktifkan Email/Password:</p>
+                    <p>1. Buka Firebase Console &rarr; Authentication &rarr; Sign-in method</p>
+                    <p>2. Klik Add new provider &rarr; Email/Password &rarr; Enable</p>
+                    <a
+                      href={`https://console.firebase.google.com/project/${firebaseProjectId}/authentication/providers`}
+                      target="_blank"
+                      rel="noreferrer"
+                      className="inline-block font-semibold underline text-red-700 mt-1"
+                    >
+                      Buka Pengaturan Firebase Console
+                    </a>
+                  </div>
+                )}
+              </div>
+            </div>
+          )}
+
+          <form onSubmit={handleSubmit} className="space-y-4">
+            {mode === 'register' && (
+              <div>
+                <label className="block text-xs font-semibold text-slate-700 mb-1.5">
+                  Nama Petugas / Toko
+                </label>
+                <input
+                  type="text"
+                  value={displayName}
+                  onChange={(e) => setDisplayName(e.target.value)}
+                  placeholder="Contoh: Kasir Glagaharum"
+                  maxLength={100}
+                  className="w-full min-h-[44px] px-3.5 rounded-xl border border-slate-300 text-sm focus:outline-none focus:ring-2 focus:ring-red-500 focus:border-red-500"
+                />
+              </div>
+            )}
+
+            <div>
+              <label className="block text-xs font-semibold text-slate-700 mb-1.5">
+                Email
+              </label>
+              <div className="relative">
+                <Mail className="w-4 h-4 text-slate-400 absolute left-3.5 top-1/2 -translate-y-1/2" />
+                <input
+                  type="email"
+                  required
+                  value={email}
+                  onChange={(e) => setEmail(e.target.value)}
+                  placeholder="nama@email.com"
+                  autoComplete="email"
+                  className="w-full min-h-[44px] pl-10 pr-3.5 rounded-xl border border-slate-300 text-sm focus:outline-none focus:ring-2 focus:ring-red-500 focus:border-red-500"
+                />
+              </div>
+            </div>
+
+            <div>
+              <div className="flex items-center justify-between mb-1.5">
+                <label className="block text-xs font-semibold text-slate-700">
+                  Password
+                </label>
+                {mode === 'login' && (
+                  <button
+                    type="button"
+                    onClick={handleForgotPassword}
+                    className="text-xs font-medium text-red-600 hover:text-red-700"
+                  >
+                    Lupa password?
+                  </button>
+                )}
+              </div>
+              <div className="relative">
+                <Lock className="w-4 h-4 text-slate-400 absolute left-3.5 top-1/2 -translate-y-1/2" />
+                <input
+                  type={showPassword ? 'text' : 'password'}
+                  required
+                  value={password}
+                  onChange={(e) => setPassword(e.target.value)}
+                  placeholder="Minimal 6 karakter"
+                  autoComplete={mode === 'login' ? 'current-password' : 'new-password'}
+                  className="w-full min-h-[44px] pl-10 pr-11 rounded-xl border border-slate-300 text-sm focus:outline-none focus:ring-2 focus:ring-red-500 focus:border-red-500"
+                />
+                <button
+                  type="button"
+                  onClick={() => setShowPassword((v) => !v)}
+                  aria-label={showPassword ? 'Sembunyikan password' : 'Lihat password'}
+                  className="absolute right-1 top-1/2 -translate-y-1/2 min-w-[40px] min-h-[40px] flex items-center justify-center text-slate-500 hover:text-slate-700"
+                >
+                  {showPassword ? <EyeOff className="w-4 h-4" /> : <Eye className="w-4 h-4" />}
+                </button>
+              </div>
+            </div>
+
+            <button
+              type="submit"
+              disabled={loading}
+              className="w-full min-h-[48px] bg-red-600 hover:bg-red-700 disabled:bg-red-400 text-white font-semibold text-sm rounded-xl transition-colors shadow-xs"
+            >
+              {loading
+                ? 'Memproses...'
+                : mode === 'login'
+                ? 'Masuk Sekarang'
+                : 'Daftar & Kirim Verifikasi'}
+            </button>
+          </form>
+
+          <div className="my-5 flex items-center gap-3">
+            <div className="flex-1 h-px bg-slate-200" />
+            <span className="text-xs text-slate-400 font-medium">atau</span>
+            <div className="flex-1 h-px bg-slate-200" />
+          </div>
+
+          <button
+            type="button"
+            disabled={loading}
+            onClick={handleGoogleLogin}
+            className="w-full min-h-[46px] bg-white hover:bg-slate-50 text-slate-800 border border-slate-300 font-semibold text-sm rounded-xl inline-flex items-center justify-center gap-2.5 transition-colors"
+          >
+            <svg className="w-4 h-4" viewBox="0 0 24 24" aria-hidden="true">
+              <path
+                fill="#EA4335"
+                d="M12 10.2v3.9h5.5c-.2 1.3-1.5 3.8-5.5 3.8-3.3 0-6-2.7-6-6s2.7-6 6-6c1.9 0 3.1.8 3.9 1.5l2.6-2.5C16.8 3.4 14.6 2.5 12 2.5 6.8 2.5 2.5 6.8 2.5 12s4.3 9.5 9.5 9.5c5.5 0 9.1-3.9 9.1-9.3 0-.6-.1-1.1-.2-1.6H12z"
+              />
+            </svg>
+            Masuk dengan Google
+          </button>
+        </div>
+      </div>
+    </div>
+  );
+};
+
+interface EmailVerificationViewProps {
+  user: User;
+  onVerified: () => void;
+  onNotify: (type: 'success' | 'error' | 'info', message: string) => void;
+}
+
+export const EmailVerificationView: React.FC<EmailVerificationViewProps> = ({
+  user,
+  onVerified,
+  onNotify,
+}) => {
+  const [busy, setBusy] = useState(false);
+
+  const handleResend = async () => {
+    setBusy(true);
+    try {
+      await sendEmailVerification(user);
+      onNotify('success', `Email verifikasi dikirim ulang ke ${user.email}`);
+    } catch (err) {
+      onNotify('error', err instanceof Error ? err.message : 'Gagal mengirim email verifikasi.');
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const handleCheck = async () => {
+    setBusy(true);
+    try {
+      await user.reload();
+      if (auth.currentUser?.emailVerified) {
+        await auth.currentUser.getIdToken(true);
+        onVerified();
+      } else {
+        onNotify('info', 'Email belum terverifikasi. Silakan klik link di kotak masuk/spam Anda.');
+      }
+    } catch (err) {
+      onNotify('error', err instanceof Error ? err.message : 'Gagal memeriksa status verifikasi.');
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  return (
+    <div className="min-h-screen bg-slate-50 flex items-center justify-center p-4">
+      <div className="w-full max-w-md bg-white rounded-3xl border border-slate-200 p-6 shadow-sm text-center">
+        <div className="w-14 h-14 mx-auto mb-4 rounded-2xl bg-red-50 text-red-600 flex items-center justify-center">
+          <ShieldCheck className="w-7 h-7" />
+        </div>
+        <h2 className="text-lg font-bold text-slate-900">Verifikasi Email Diperlukan</h2>
+        <p className="text-sm text-slate-600 mt-2 leading-relaxed">
+          Untuk keamanan data toko <span className="font-semibold text-slate-900">KDKMP GLAGAHARUM</span>,
+          silakan klik link verifikasi yang telah dikirim ke{' '}
+          <span className="font-semibold text-red-600">{user.email}</span>.
+        </p>
+
+        <div className="mt-6 space-y-3">
+          <button
+            type="button"
+            disabled={busy}
+            onClick={handleCheck}
+            className="w-full min-h-[46px] bg-red-600 hover:bg-red-700 text-white text-sm font-semibold rounded-xl inline-flex items-center justify-center gap-2 transition-colors"
+          >
+            <CheckCircle2 className="w-4 h-4" />
+            Sudah Verifikasi, Lanjutkan
+          </button>
+
+          <button
+            type="button"
+            disabled={busy}
+            onClick={handleResend}
+            className="w-full min-h-[46px] bg-white hover:bg-slate-50 text-slate-700 border border-slate-300 text-sm font-semibold rounded-xl inline-flex items-center justify-center gap-2 transition-colors"
+          >
+            <RefreshCw className="w-4 h-4" />
+            Kirim Ulang Email Verifikasi
+          </button>
+
+          <button
+            type="button"
+            disabled={busy}
+            onClick={() => signOut(auth)}
+            className="w-full min-h-[44px] text-slate-500 hover:text-red-600 text-sm font-medium inline-flex items-center justify-center gap-1.5"
+          >
+            <LogOut className="w-4 h-4" />
+            Ganti Akun / Keluar
+          </button>
+        </div>
+      </div>
+    </div>
+  );
+};

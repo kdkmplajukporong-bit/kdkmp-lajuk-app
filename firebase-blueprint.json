@@ -1,0 +1,300 @@
+{
+  "entities": {
+    "UserProfile": {
+      "title": "UserProfile",
+      "description": "Private user account profile for KDKMP GLAGAHARUM staff",
+      "type": "object",
+      "properties": {
+        "uid": {
+          "type": "string",
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "email": {
+          "type": "string",
+          "format": "email",
+          "maxLength": 150
+        },
+        "displayName": {
+          "type": "string",
+          "maxLength": 100
+        },
+        "role": {
+          "type": "string",
+          "enum": ["staff", "admin"]
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": ["uid", "email", "displayName", "role", "createdAt", "updatedAt"]
+    },
+    "StoreMember": {
+      "title": "StoreMember",
+      "description": "Authorized KDKMP GLAGAHARUM store staff membership record",
+      "type": "object",
+      "properties": {
+        "uid": {
+          "type": "string",
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "label": {
+          "type": "string",
+          "maxLength": 100
+        },
+        "addedBy": {
+          "type": "string",
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": ["uid", "label", "addedBy", "createdAt", "updatedAt"]
+    },
+    "Category": {
+      "title": "Category",
+      "description": "Product category for KDKMP GLAGAHARUM inventory",
+      "type": "object",
+      "properties": {
+        "name": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 80
+        },
+        "description": {
+          "type": "string",
+          "maxLength": 200
+        },
+        "storeId": {
+          "type": "string",
+          "maxLength": 64,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "ownerId": {
+          "type": "string",
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": ["name", "description", "storeId", "ownerId", "createdAt", "updatedAt"]
+    },
+    "Product": {
+      "title": "Product",
+      "description": "Inventory item with warehouse/display stock, carton count, barcode, and buy/sell prices",
+      "type": "object",
+      "properties": {
+        "name": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 150
+        },
+        "barcode": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 64
+        },
+        "category": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 80
+        },
+        "isiPerKarton": {
+          "type": "integer"
+        },
+        "stokGudang": {
+          "type": "integer"
+        },
+        "stokDisplay": {
+          "type": "integer"
+        },
+        "minStok": {
+          "type": "integer"
+        },
+        "hargaBeli": {
+          "type": "number"
+        },
+        "hargaJual": {
+          "type": "number"
+        },
+        "storeId": {
+          "type": "string",
+          "maxLength": 64,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "ownerId": {
+          "type": "string",
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": [
+        "name",
+        "barcode",
+        "category",
+        "isiPerKarton",
+        "stokGudang",
+        "stokDisplay",
+        "minStok",
+        "hargaBeli",
+        "hargaJual",
+        "storeId",
+        "ownerId",
+        "createdAt",
+        "updatedAt"
+      ]
+    },
+    "Sale": {
+      "title": "Sale",
+      "description": "Recorded sales transaction linked to an inventory product",
+      "type": "object",
+      "properties": {
+        "productId": {
+          "type": "string",
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "productName": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 150
+        },
+        "barcode": {
+          "type": "string",
+          "maxLength": 64
+        },
+        "qty": {
+          "type": "integer"
+        },
+        "stockSource": {
+          "type": "string",
+          "enum": ["display", "gudang"]
+        },
+        "hargaJual": {
+          "type": "number"
+        },
+        "hargaBeli": {
+          "type": "number"
+        },
+        "total": {
+          "type": "number"
+        },
+        "profit": {
+          "type": "number"
+        },
+        "note": {
+          "type": "string",
+          "maxLength": 250
+        },
+        "cashierName": {
+          "type": "string",
+          "maxLength": 100
+        },
+        "storeId": {
+          "type": "string",
+          "maxLength": 64,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "ownerId": {
+          "type": "string",
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": [
+        "productId",
+        "productName",
+        "barcode",
+        "qty",
+        "stockSource",
+        "hargaJual",
+        "hargaBeli",
+        "total",
+        "profit",
+        "note",
+        "cashierName",
+        "storeId",
+        "ownerId",
+        "createdAt",
+        "updatedAt"
+      ]
+    },
+    "UserMeta": {
+      "title": "UserMeta",
+      "description": "Initialization marker to guard one-time category seeding per user",
+      "type": "object",
+      "properties": {
+        "seededCategories": {
+          "type": "boolean"
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": ["seededCategories", "updatedAt"]
+    }
+  },
+  "firestore": {
+    "/users/{userId}": {
+      "schema": { "$ref": "#/entities/UserProfile" },
+      "description": "Private user account profiles restricted to owner or admin"
+    },
+    "/storeMembers/{memberUid}": {
+      "schema": { "$ref": "#/entities/StoreMember" },
+      "description": "Authorized store members granted shared access to kdkmp-glagaharum data"
+    },
+    "/categories/{categoryId}": {
+      "schema": { "$ref": "#/entities/Category" },
+      "description": "Inventory categories for KDKMP GLAGAHARUM"
+    },
+    "/products/{productId}": {
+      "schema": { "$ref": "#/entities/Product" },
+      "description": "Store and warehouse product inventory items"
+    },
+    "/sales/{saleId}": {
+      "schema": { "$ref": "#/entities/Sale" },
+      "description": "Sales transactions for KDKMP GLAGAHARUM"
+    },
+    "/userMeta/{userId}": {
+      "schema": { "$ref": "#/entities/UserMeta" },
+      "description": "Per-user initialization sentinel for default categories"
+    }
+  }
+}
