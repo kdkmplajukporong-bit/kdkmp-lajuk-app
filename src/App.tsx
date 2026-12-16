@@ -1,5 +1,5 @@
 import React, { useCallback, useEffect, useState } from 'react';
-import { onAuthStateChanged, User } from 'firebase/auth';
+import { onAuthStateChanged, signOut, User } from 'firebase/auth';
 import {
   CheckCircle2,
   Info,
@@ -22,6 +22,7 @@ import { ProductFormModal } from './components/ProductFormModal';
 import { ProductsView } from './components/ProductsView';
 import { SalesView } from './components/SalesView';
 import { auth } from './firebase';
+import { isEmailAllowed, UNAUTHORIZED_EMAIL_MESSAGE } from './config/allowedEmails';
 import { ImportedProductRow } from './lib/excelUtils';
 import {
   checkIsStoreAuthorized,
@@ -45,6 +46,7 @@ import { Category, Product, Sale, StockSource, TabId, ToastMessage } from './typ
 function AppContent() {
   const [authReady, setAuthReady] = useState(false);
   const [user, setUser] = useState<User | null>(null);
+  const [accessDeniedMessage, setAccessDeniedMessage] = useState<string | null>(null);
   const [isStoreAuthorized, setIsStoreAuthorized] = useState(false);
   const [verificationTick, setVerificationTick] = useState(0);
 
@@ -82,7 +84,21 @@ function AppContent() {
   );
 
   useEffect(() => {
-    const unsub = onAuthStateChanged(auth, (currentUser) => {
+    const unsub = onAuthStateChanged(auth, async (currentUser) => {
+      if (currentUser && !isEmailAllowed(currentUser.email)) {
+        setAccessDeniedMessage(UNAUTHORIZED_EMAIL_MESSAGE);
+        setUser(null);
+        setAuthReady(true);
+        try {
+          await signOut(auth);
+        } catch {
+          // Ignore signOut errors
+        }
+        return;
+      }
+      if (currentUser && isEmailAllowed(currentUser.email)) {
+        setAccessDeniedMessage(null);
+      }
       setUser(currentUser);
       setAuthReady(true);
     });
@@ -90,7 +106,7 @@ function AppContent() {
   }, []);
 
   useEffect(() => {
-    if (!authReady || !user || !user.emailVerified) {
+    if (!authReady || !user || !isEmailAllowed(user.email) || !user.emailVerified) {
       setProducts([]);
       setCategories([]);
       setSales([]);
@@ -243,8 +259,12 @@ function AppContent() {
         ))}
       </div>
 
-      {!user ? (
-        <LoginView onNotify={notify} />
+      {!user || !isEmailAllowed(user.email) ? (
+        <LoginView
+          externalError={accessDeniedMessage}
+          onClearExternalError={() => setAccessDeniedMessage(null)}
+          onNotify={notify}
+        />
       ) : !user.emailVerified ? (
         <EmailVerificationView
           user={user}

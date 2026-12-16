@@ -11,13 +11,20 @@ import {
   User,
 } from 'firebase/auth';
 import { AlertCircle, CheckCircle2, Eye, EyeOff, Lock, LogOut, Mail, RefreshCw, ShieldCheck, Store } from 'lucide-react';
+import { isEmailAllowed, UNAUTHORIZED_EMAIL_MESSAGE } from '../config/allowedEmails';
 import { auth, firebaseProjectId } from '../firebase';
 
 interface LoginViewProps {
+  externalError?: string | null;
+  onClearExternalError?: () => void;
   onNotify: (type: 'success' | 'error' | 'info', message: string) => void;
 }
 
-export const LoginView: React.FC<LoginViewProps> = ({ onNotify }) => {
+export const LoginView: React.FC<LoginViewProps> = ({
+  externalError,
+  onClearExternalError,
+  onNotify,
+}) => {
   const [mode, setMode] = useState<'login' | 'register'>('login');
   const [displayName, setDisplayName] = useState('');
   const [email, setEmail] = useState('');
@@ -26,6 +33,8 @@ export const LoginView: React.FC<LoginViewProps> = ({ onNotify }) => {
   const [loading, setLoading] = useState(false);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
   const [needsProviderEnable, setNeedsProviderEnable] = useState(false);
+
+  const activeError = errorMsg || externalError || null;
 
   const mapAuthError = (err: unknown): string => {
     const code = (err as { code?: string })?.code || '';
@@ -55,6 +64,7 @@ export const LoginView: React.FC<LoginViewProps> = ({ onNotify }) => {
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
     setErrorMsg(null);
+    onClearExternalError?.();
     setNeedsProviderEnable(false);
 
     if (!email.trim() || !password) {
@@ -65,9 +75,18 @@ export const LoginView: React.FC<LoginViewProps> = ({ onNotify }) => {
     setLoading(true);
     try {
       if (mode === 'login') {
-        await signInWithEmailAndPassword(auth, email.trim(), password);
+        const cred = await signInWithEmailAndPassword(auth, email.trim(), password);
+        if (!isEmailAllowed(cred.user.email)) {
+          await signOut(auth);
+          setErrorMsg(UNAUTHORIZED_EMAIL_MESSAGE);
+          return;
+        }
         onNotify('success', 'Berhasil masuk ke akun.');
       } else {
+        if (!isEmailAllowed(email.trim())) {
+          setErrorMsg(UNAUTHORIZED_EMAIL_MESSAGE);
+          return;
+        }
         const cred = await createUserWithEmailAndPassword(auth, email.trim(), password);
         if (displayName.trim()) {
           await updateProfile(cred.user, { displayName: displayName.trim().slice(0, 100) });
@@ -84,11 +103,17 @@ export const LoginView: React.FC<LoginViewProps> = ({ onNotify }) => {
 
   const handleGoogleLogin = async () => {
     setErrorMsg(null);
+    onClearExternalError?.();
     setNeedsProviderEnable(false);
     setLoading(true);
     try {
       const provider = new GoogleAuthProvider();
-      await signInWithPopup(auth, provider);
+      const cred = await signInWithPopup(auth, provider);
+      if (!isEmailAllowed(cred.user.email)) {
+        await signOut(auth);
+        setErrorMsg(UNAUTHORIZED_EMAIL_MESSAGE);
+        return;
+      }
       onNotify('success', 'Berhasil masuk dengan akun Google.');
     } catch (err) {
       setErrorMsg(mapAuthError(err));
@@ -159,11 +184,11 @@ export const LoginView: React.FC<LoginViewProps> = ({ onNotify }) => {
             </button>
           </div>
 
-          {errorMsg && (
+          {activeError && (
             <div className="mb-4 p-3.5 rounded-xl bg-red-50 border border-red-200 text-red-800 text-xs leading-relaxed flex gap-2.5">
               <AlertCircle className="w-4 h-4 text-red-600 shrink-0 mt-0.5" />
               <div>
-                <p>{errorMsg}</p>
+                <p>{activeError}</p>
                 {needsProviderEnable && (
                   <div className="mt-2 pt-2 border-t border-red-200 text-red-700 space-y-1">
                     <p className="font-semibold">Cara aktifkan Email/Password:</p>
