@@ -20,6 +20,7 @@ import { ErrorBoundary } from './components/ErrorBoundary';
 import { EmailVerificationView, LoginView } from './components/LoginView';
 import { ProductFormModal } from './components/ProductFormModal';
 import { ProductsView } from './components/ProductsView';
+import { PWAInstallButton } from './components/PWAInstallButton';
 import { SalesView } from './components/SalesView';
 import { auth } from './firebase';
 import { isEmailAllowed, UNAUTHORIZED_EMAIL_MESSAGE } from './config/allowedEmails';
@@ -285,16 +286,19 @@ function AppContent() {
                 </span>
               </div>
 
-              <button
-                type="button"
-                onClick={() => setAccountOpen(true)}
-                className="min-h-[40px] px-2.5 rounded-xl hover:bg-slate-100 text-slate-700 inline-flex items-center gap-2 shrink-0"
-              >
-                <span className="hidden sm:inline text-xs font-semibold text-slate-600 max-w-[160px] truncate">
-                  {user.displayName || user.email}
-                </span>
-                <UserCircle2 className="w-6 h-6 text-red-600" />
-              </button>
+              <div className="flex items-center gap-2 shrink-0">
+                <PWAInstallButton />
+                <button
+                  type="button"
+                  onClick={() => setAccountOpen(true)}
+                  className="min-h-[40px] px-2.5 rounded-xl hover:bg-slate-100 text-slate-700 inline-flex items-center gap-2 shrink-0"
+                >
+                  <span className="hidden sm:inline text-xs font-semibold text-slate-600 max-w-[160px] truncate">
+                    {user.displayName || user.email}
+                  </span>
+                  <UserCircle2 className="w-6 h-6 text-red-600" />
+                </button>
+              </div>
             </div>
           </header>
 
