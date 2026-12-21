@@ -85,7 +85,7 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
         <div>
           <p className="text-xs font-medium text-red-100">Ringkasan Toko &amp; Gudang</p>
           <h2 className="text-xl font-extrabold tracking-tight mt-0.5">
-            KDKMP GLAGAHARUM
+            KDKMP LAJUK
           </h2>
           <p className="text-xs text-red-100 mt-1 tabular-nums">
             Gudang {formatNumber(stats.totalUnitGudang)} unit · Display{' '}
