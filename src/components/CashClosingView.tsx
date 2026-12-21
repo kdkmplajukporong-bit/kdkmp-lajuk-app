@@ -350,7 +350,7 @@ export const CashClosingView: React.FC<CashClosingViewProps> = ({
 
         {isReadOnly ? (
           <div className="rounded-xl bg-amber-50 border border-amber-300 px-3.5 py-2.5 text-xs font-semibold text-amber-950">
-            Mode Peninjau — Anda hanya dapat melihat riwayat tutup kas dan foto struk kas harian
+            Mode Pratinjau — Anda hanya dapat melihat riwayat tutup kas dan foto struk kas harian
             tanpa dapat menambah atau membatalkan laporan.
           </div>
         ) : (

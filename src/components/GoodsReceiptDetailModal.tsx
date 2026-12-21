@@ -558,7 +558,7 @@ export const GoodsReceiptDetailModal: React.FC<GoodsReceiptDetailModalProps> = (
                       <strong>Unduh</strong> di kanan atas untuk membukanya.
                     </>
                   ) : (
-                    'Mode Peninjau — unduhan dokumen dinonaktifkan oleh admin.'
+                    'Mode Pratinjau — unduhan dokumen dinonaktifkan oleh admin.'
                   )}
                 </p>
               </div>

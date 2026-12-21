@@ -109,6 +109,33 @@
       },
       "required": ["uid", "email", "displayName", "role", "active", "allowExport", "createdBy", "createdAt", "updatedAt"]
     },
+    "PreviewLog": {
+      "title": "PreviewLog",
+      "description": "Immutable visitor entry log recorded when someone enters Preview mode with their name",
+      "type": "object",
+      "properties": {
+        "uid": {
+          "type": "string",
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "name": {
+          "type": "string",
+          "minLength": 3,
+          "maxLength": 60
+        },
+        "storeId": {
+          "type": "string",
+          "maxLength": 64,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "enteredAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": ["uid", "name", "storeId", "enteredAt"]
+    },
     "Category": {
       "title": "Category",
       "description": "Product category for KDKMP GLAGAHARUM inventory",
@@ -641,6 +668,10 @@
     "/accountRoles/{accountUid}": {
       "schema": { "$ref": "#/entities/AccountRole" },
       "description": "Admin-managed Peninjau (viewer) and Kasir (staff) access roles with active status and export flag"
+    },
+    "/previewLogs/{logId}": {
+      "schema": { "$ref": "#/entities/PreviewLog" },
+      "description": "Preview/viewer visitor entry logs readable and deletable only by admin"
     },
     "/categories/{categoryId}": {
       "schema": { "$ref": "#/entities/Category" },

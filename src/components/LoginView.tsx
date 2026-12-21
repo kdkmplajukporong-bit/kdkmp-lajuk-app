@@ -4,30 +4,38 @@ import {
   GoogleAuthProvider,
   sendEmailVerification,
   sendPasswordResetEmail,
+  signInAnonymously,
   signInWithEmailAndPassword,
   signInWithPopup,
   signOut,
   updateProfile,
   User,
 } from 'firebase/auth';
-import { AlertCircle, CheckCircle2, Eye, EyeOff, Lock, LogOut, Mail, RefreshCw, ShieldCheck, Store } from 'lucide-react';
+import { AlertCircle, ArrowLeft, CheckCircle2, Eye, EyeOff, Lock, LogOut, Mail, RefreshCw, ShieldCheck, Store } from 'lucide-react';
 import { isEmailAllowed, UNAUTHORIZED_EMAIL_MESSAGE } from '../config/allowedEmails';
 import { auth, firebaseProjectId } from '../firebase';
 import { DEACTIVATED_ACCOUNT_MESSAGE, getMyAccountAccess } from '../services/accountService';
+import { clearPreviewName, recordPreviewLog, savePreviewName } from '../services/previewService';
 import { ADMIN_EMAIL } from '../types';
 
 interface LoginViewProps {
   externalError?: string | null;
   onClearExternalError?: () => void;
+  onPreviewEntered?: (name: string) => void;
   onNotify: (type: 'success' | 'error' | 'info', message: string) => void;
 }
 
 export const LoginView: React.FC<LoginViewProps> = ({
   externalError,
   onClearExternalError,
+  onPreviewEntered,
   onNotify,
 }) => {
   const [mode, setMode] = useState<'login' | 'register'>('login');
+  const [previewOpen, setPreviewOpen] = useState(false);
+  const [previewName, setPreviewName] = useState('');
+  const [previewLoading, setPreviewLoading] = useState(false);
+  const [needsAnonymousEnable, setNeedsAnonymousEnable] = useState(false);
   const [displayName, setDisplayName] = useState('');
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
@@ -169,6 +177,54 @@ export const LoginView: React.FC<LoginViewProps> = ({
     }
   };
 
+  const handlePreviewSubmit = async (e: React.FormEvent) => {
+    e.preventDefault();
+    setErrorMsg(null);
+    setNeedsAnonymousEnable(false);
+    setNeedsProviderEnable(false);
+    onClearExternalError?.();
+
+    const cleanName = previewName.trim();
+    if (cleanName.length < 3) {
+      setErrorMsg('Nama wajib diisi, minimal 3 huruf.');
+      return;
+    }
+
+    setPreviewLoading(true);
+    try {
+      savePreviewName(cleanName);
+      onPreviewEntered?.(cleanName);
+      const cred = await signInAnonymously(auth);
+      try {
+        await updateProfile(cred.user, { displayName: cleanName.slice(0, 60) });
+      } catch {
+        // Ignore profile update failure on anonymous sessions
+      }
+      try {
+        await recordPreviewLog(cred.user, cleanName);
+      } catch {
+        // Keep preview accessible even if log write hits a transient issue
+      }
+      onNotify('success', `Masuk Mode Pratinjau sebagai ${cleanName}.`);
+    } catch (err) {
+      clearPreviewName();
+      const code = (err as { code?: string })?.code || '';
+      if (
+        code === 'auth/admin-restricted-operation' ||
+        code === 'auth/operation-not-allowed'
+      ) {
+        setNeedsAnonymousEnable(true);
+        setErrorMsg(
+          'Mode Pratinjau tanpa password (Anonymous Auth) belum diaktifkan di Firebase Console proyek ini.'
+        );
+      } else {
+        setErrorMsg(err instanceof Error ? err.message : 'Gagal masuk Mode Pratinjau.');
+      }
+    } finally {
+      setPreviewLoading(false);
+    }
+  };
+
   return (
     <div className="min-h-screen bg-slate-50 flex flex-col justify-center items-center p-4 sm:p-6">
       <div className="w-full max-w-md bg-white rounded-3xl border border-slate-200 shadow-sm overflow-hidden">
@@ -182,6 +238,93 @@ export const LoginView: React.FC<LoginViewProps> = ({
         </div>
 
         <div className="p-6">
+          {previewOpen ? (
+            <div className="space-y-4">
+              <button
+                type="button"
+                onClick={() => {
+                  setPreviewOpen(false);
+                  setErrorMsg(null);
+                  setNeedsAnonymousEnable(false);
+                }}
+                className="min-h-[36px] text-xs font-semibold text-slate-600 hover:text-slate-900 inline-flex items-center gap-1.5"
+              >
+                <ArrowLeft className="w-4 h-4" />
+                Kembali ke Login Admin / Kasir
+              </button>
+
+              <div className="rounded-2xl bg-amber-50 border border-amber-300 p-4 space-y-1">
+                <div className="flex items-center gap-2 text-amber-950 font-extrabold text-sm">
+                  <Eye className="w-4 h-4 text-amber-700 shrink-0" />
+                  <span>Masuk Pratinjau (Hanya Lihat)</span>
+                </div>
+                <p className="text-xs text-amber-900 leading-relaxed">
+                  Tidak perlu email atau password. Cukup masukkan nama Anda untuk melihat seluruh
+                  menu tanpa bisa mengubah data apa pun.
+                </p>
+              </div>
+
+              {activeError && (
+                <div className="p-3.5 rounded-xl bg-red-50 border border-red-200 text-red-800 text-xs leading-relaxed flex gap-2.5">
+                  <AlertCircle className="w-4 h-4 text-red-600 shrink-0 mt-0.5" />
+                  <div>
+                    <p>{activeError}</p>
+                    {needsAnonymousEnable && (
+                      <div className="mt-2 pt-2 border-t border-red-200 text-red-700 space-y-1">
+                        <p className="font-semibold">Cara aktifkan (1 kali saja oleh Admin):</p>
+                        <p>1. Buka Firebase Console &rarr; Authentication &rarr; Sign-in method</p>
+                        <p>2. Klik Add new provider &rarr; Anonymous &rarr; Enable &rarr; Save</p>
+                        <a
+                          href={`https://console.firebase.google.com/project/${firebaseProjectId}/authentication/providers`}
+                          target="_blank"
+                          rel="noreferrer"
+                          className="inline-block font-semibold underline text-red-700 mt-1"
+                        >
+                          Buka Pengaturan Firebase Console
+                        </a>
+                      </div>
+                    )}
+                  </div>
+                </div>
+              )}
+
+              <form onSubmit={handlePreviewSubmit} className="space-y-4">
+                <div>
+                  <label
+                    htmlFor="preview-name-input"
+                    className="block text-xs font-bold text-slate-700 mb-1.5"
+                  >
+                    Masukkan Nama Anda
+                  </label>
+                  <input
+                    id="preview-name-input"
+                    type="text"
+                    required
+                    minLength={3}
+                    maxLength={60}
+                    autoFocus
+                    value={previewName}
+                    onChange={(e) => setPreviewName(e.target.value)}
+                    placeholder="Contoh: Budi"
+                    className="w-full min-h-[48px] px-4 rounded-xl border border-slate-300 text-sm font-semibold focus:outline-none focus:ring-2 focus:ring-amber-400 focus:border-amber-400"
+                  />
+                  <p className="text-[11px] text-slate-500 mt-1">
+                    Wajib diisi, minimal 3 huruf.
+                  </p>
+                </div>
+
+                <button
+                  type="submit"
+                  disabled={previewLoading}
+                  className="w-full min-h-[50px] bg-amber-400 hover:bg-amber-500 disabled:bg-amber-200 text-amber-950 font-extrabold text-sm rounded-xl inline-flex items-center justify-center gap-2 transition-colors shadow-xs"
+                >
+                  <Eye className="w-4 h-4" />
+                  {previewLoading ? 'Membuka Pratinjau...' : 'Masuk Pratinjau'}
+                </button>
+              </form>
+            </div>
+          ) : (
+          <>
           {/* Mode Switcher */}
           <div className="grid grid-cols-2 gap-1 p-1 bg-slate-100 rounded-xl mb-5">
             <button
@@ -343,6 +486,28 @@ export const LoginView: React.FC<LoginViewProps> = ({
             </svg>
             Masuk dengan Google
           </button>
+
+          <div className="mt-5 pt-5 border-t border-slate-200">
+            <button
+              type="button"
+              onClick={() => {
+                setPreviewOpen(true);
+                setErrorMsg(null);
+                setNeedsProviderEnable(false);
+                setNeedsAnonymousEnable(false);
+                onClearExternalError?.();
+              }}
+              className="w-full min-h-[52px] bg-amber-400 hover:bg-amber-500 text-amber-950 font-extrabold text-sm rounded-xl inline-flex items-center justify-center gap-2 transition-colors shadow-xs"
+            >
+              <Eye className="w-5 h-5" />
+              Masuk sebagai Peninjau
+            </button>
+            <p className="text-[11px] text-center text-slate-500 mt-1.5">
+              Lihat pratinjau aplikasi hanya dengan nama — tanpa email &amp; password
+            </p>
+          </div>
+          </>
+          )}
         </div>
       </div>
     </div>

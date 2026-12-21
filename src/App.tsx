@@ -7,6 +7,7 @@ import {
   Info,
   Layers,
   LayoutDashboard,
+  LogOut,
   Package,
   ShoppingBag,
   Store,
@@ -53,6 +54,10 @@ import {
   getMyAccountAccess,
   subscribeMyAccountAccess,
 } from './services/accountService';
+import {
+  clearPreviewName,
+  getSavedPreviewName,
+} from './services/previewService';
 import { subscribeCashClosings } from './services/cashClosingService';
 import { subscribeGoodsReceipts } from './services/goodsReceiptService';
 import {
@@ -73,6 +78,7 @@ function AppContent() {
   const [authReady, setAuthReady] = useState(false);
   const [user, setUser] = useState<User | null>(null);
   const [accountAccess, setAccountAccess] = useState<AccountAccess | null>(null);
+  const [previewName, setPreviewName] = useState<string>(() => getSavedPreviewName());
   const [accessDeniedMessage, setAccessDeniedMessage] = useState<string | null>(null);
   const [isStoreAuthorized, setIsStoreAuthorized] = useState(false);
   const [verificationTick, setVerificationTick] = useState(0);
@@ -112,16 +118,21 @@ function AppContent() {
     []
   );
 
+  const isPreviewSession = Boolean(user && user.isAnonymous);
   const isAdmin = Boolean(
-    user && user.email?.trim().toLowerCase() === ADMIN_EMAIL && user.emailVerified
+    user && !isPreviewSession && user.email?.trim().toLowerCase() === ADMIN_EMAIL && user.emailVerified
   );
-  const isViewer = Boolean(user && !isAdmin && accountAccess?.role === 'viewer');
+  const isViewer = Boolean(
+    isPreviewSession || (user && !isAdmin && accountAccess?.role === 'viewer')
+  );
   const userRole: UserRole = isAdmin ? 'admin' : isViewer ? 'viewer' : 'staff';
-  const canExport = !isViewer || Boolean(accountAccess?.allowExport);
+  const canExport = isPreviewSession ? false : !isViewer || Boolean(accountAccess?.allowExport);
   const hasAllowedAccess = Boolean(
-    user && (isEmailAllowed(user.email) || (accountAccess && accountAccess.active))
+    user && (isPreviewSession || isEmailAllowed(user.email) || (accountAccess && accountAccess.active))
   );
   const needsEmailVerification = Boolean(user && !isViewer && !user.emailVerified);
+  const displayViewerName =
+    previewName || user?.displayName || accountAccess?.displayName || 'Peninjau';
 
   useEffect(() => {
     let active = true;
@@ -130,6 +141,17 @@ function AppContent() {
         if (!active) return;
         setUser(null);
         setAccountAccess(null);
+        setPreviewName('');
+        setAuthReady(true);
+        return;
+      }
+
+      if (currentUser.isAnonymous) {
+        if (!active) return;
+        setAccessDeniedMessage(null);
+        setAccountAccess(null);
+        setPreviewName(getSavedPreviewName() || currentUser.displayName || 'Peninjau');
+        setUser(currentUser);
         setAuthReady(true);
         return;
       }
@@ -190,9 +212,9 @@ function AppContent() {
     };
   }, []);
 
-  // Pantau perubahan role / penonaktifan akun secara real-time
+  // Pantau perubahan role / penonaktifan akun secara real-time (kecuali sesi pratinjau anonim)
   useEffect(() => {
-    if (!authReady || !user || isAdmin) return;
+    if (!authReady || !user || isAdmin || isPreviewSession) return;
     const unsub = subscribeMyAccountAccess(user.uid, async (latest) => {
       if (latest && !latest.active) {
         setAccessDeniedMessage(DEACTIVATED_ACCOUNT_MESSAGE);
@@ -219,7 +241,7 @@ function AppContent() {
       setAccountAccess(latest);
     });
     return unsub;
-  }, [authReady, user, isAdmin]);
+  }, [authReady, user, isAdmin, isPreviewSession]);
 
   useEffect(() => {
     if (!authReady || !user || !hasAllowedAccess || needsEmailVerification) {
@@ -312,7 +334,7 @@ function AppContent() {
 
   const guardWrite = () => {
     if (isViewer) {
-      notify('error', 'Mode Peninjau — hanya bisa melihat, tidak bisa mengubah data.');
+      notify('error', 'Mode Pratinjau — hanya bisa melihat, tidak bisa mengubah data.');
       return false;
     }
     return true;
@@ -373,6 +395,18 @@ function AppContent() {
     await deleteSale(sale.id);
   };
 
+  const handleExitPreview = async () => {
+    clearPreviewName();
+    setPreviewName('');
+    try {
+      await signOut(auth);
+    } catch {
+      // Ignore signOut errors
+    }
+    setAccountOpen(false);
+    setActiveTab('dashboard');
+  };
+
   if (!authReady) {
     return (
       <div className="min-h-screen bg-white flex flex-col items-center justify-center p-4">
@@ -416,6 +450,7 @@ function AppContent() {
         <LoginView
           externalError={accessDeniedMessage}
           onClearExternalError={() => setAccessDeniedMessage(null)}
+          onPreviewEntered={(name) => setPreviewName(name)}
           onNotify={notify}
         />
       ) : needsEmailVerification ? (
@@ -428,8 +463,8 @@ function AppContent() {
         <div className="min-h-screen bg-slate-50 pb-24">
           {/* Mobile-First Top App Bar (Red & White) */}
           <header className="sticky top-0 z-30 bg-white/95 backdrop-blur-md border-b border-slate-200 no-print">
-            <div className="max-w-6xl mx-auto h-[52px] px-4 flex items-center justify-between gap-4">
-              <div className="flex items-center gap-2.5 min-w-0">
+            <div className="max-w-6xl mx-auto h-[52px] px-4 flex items-center justify-between gap-2 sm:gap-4">
+              <div className="flex items-center gap-2 min-w-0">
                 <div className="w-8 h-8 rounded-xl bg-red-600 text-white flex items-center justify-center shrink-0">
                   <Store className="w-4 h-4" />
                 </div>
@@ -438,20 +473,32 @@ function AppContent() {
                 </span>
               </div>
 
-              <div className="flex items-center gap-2 shrink-0">
-                <PWAInstallButton />
+              <div className="flex items-center gap-1.5 sm:gap-2 shrink-0">
+                {!isPreviewSession && <PWAInstallButton />}
+                {isPreviewSession && (
+                  <button
+                    type="button"
+                    onClick={handleExitPreview}
+                    className="min-h-[36px] px-2.5 sm:px-3 rounded-xl bg-amber-400 hover:bg-amber-500 text-amber-950 text-[11px] sm:text-xs font-extrabold inline-flex items-center gap-1 whitespace-nowrap transition-colors"
+                  >
+                    <LogOut className="w-3.5 h-3.5" />
+                    <span>Keluar Pratinjau</span>
+                  </button>
+                )}
                 <button
                   type="button"
                   onClick={() => setAccountOpen(true)}
-                  className="min-h-[40px] px-2.5 rounded-xl hover:bg-slate-100 text-slate-700 inline-flex items-center gap-2 shrink-0"
+                  className="min-h-[40px] px-2 rounded-xl hover:bg-slate-100 text-slate-700 inline-flex items-center gap-1.5 shrink-0"
                 >
-                  {isViewer && (
+                  {isViewer && !isPreviewSession && (
                     <span className="px-2 py-0.5 rounded-md bg-amber-100 border border-amber-300 text-amber-900 text-[10px] font-extrabold uppercase tracking-wide">
                       Peninjau
                     </span>
                   )}
-                  <span className="hidden sm:inline text-xs font-semibold text-slate-600 max-w-[160px] truncate">
-                    {accountAccess?.displayName || user.displayName || user.email}
+                  <span className="hidden sm:inline text-xs font-semibold text-slate-700 max-w-[180px] truncate">
+                    {isPreviewSession
+                      ? `Pratinjau: ${displayViewerName}`
+                      : accountAccess?.displayName || user.displayName || user.email}
                   </span>
                   <UserCircle2 className={`w-6 h-6 ${isViewer ? 'text-amber-600' : 'text-red-600'}`} />
                 </button>
@@ -461,10 +508,17 @@ function AppContent() {
             {isViewer && (
               <div
                 role="status"
-                className="w-full bg-amber-400 border-t border-amber-500/40 text-amber-950 px-4 py-2 text-center text-xs sm:text-sm font-extrabold flex items-center justify-center gap-2"
+                className="w-full bg-amber-400 border-t border-amber-500/40 text-amber-950 px-3 py-2 text-center text-[11px] sm:text-sm font-extrabold flex flex-wrap items-center justify-center gap-x-2 gap-y-0.5"
               >
-                <Eye className="w-4 h-4 shrink-0" />
-                <span>Mode Peninjau - Hanya bisa melihat, tidak bisa mengubah data</span>
+                <span className="inline-flex items-center gap-1.5">
+                  <Eye className="w-4 h-4 shrink-0" />
+                  <span>Mode Pratinjau - Hanya bisa melihat, tidak bisa mengubah data</span>
+                </span>
+                {isPreviewSession && (
+                  <span className="text-[11px] sm:text-xs font-bold bg-amber-200/80 px-2 py-0.5 rounded-md sm:hidden">
+                    Pratinjau: {displayViewerName}
+                  </span>
+                )}
               </div>
             )}
           </header>
@@ -666,7 +720,10 @@ function AppContent() {
             open={accountOpen}
             user={user}
             userRole={userRole}
+            isPreviewSession={isPreviewSession}
+            previewName={displayViewerName}
             accountAccess={accountAccess}
+            onExitPreview={handleExitPreview}
             onClose={() => setAccountOpen(false)}
             onNotify={notify}
           />

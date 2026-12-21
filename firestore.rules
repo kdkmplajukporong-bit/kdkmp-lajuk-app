@@ -55,6 +55,11 @@ service cloud.firestore {
         && accountRoleData().active == true;
     }
 
+    function isAnonymousPreview() {
+      return isSignedIn()
+        && request.auth.token.firebase.sign_in_provider == 'anonymous';
+    }
+
     function isAdmin() {
       return isVerifiedUser() && request.auth.token.email == 'pradanaical@gmail.com';
     }
@@ -62,6 +67,7 @@ service cloud.firestore {
     function isStoreAuthorized() {
       return isAdmin() || (
         isVerifiedUser()
+        && !isAnonymousPreview()
         && !isDeactivatedAccount()
         && !isViewerRole()
         && exists(/databases/$(database)/documents/storeMembers/$(request.auth.uid))
@@ -69,11 +75,11 @@ service cloud.firestore {
     }
 
     function canReadStore() {
-      return isStoreAuthorized() || isActiveViewer();
+      return isStoreAuthorized() || isActiveViewer() || isAnonymousPreview();
     }
 
     function canWriteStore() {
-      return isVerifiedUser() && !isDeactivatedAccount() && !isViewerRole();
+      return isVerifiedUser() && !isAnonymousPreview() && !isDeactivatedAccount() && !isViewerRole();
     }
 
     // === Entity Validation Blueprints ===
@@ -119,6 +125,16 @@ service cloud.firestore {
         && isValidId(data.createdBy)
         && data.createdAt is timestamp
         && data.updatedAt is timestamp;
+    }
+
+    function isValidPreviewLog(data) {
+      return data.keys().hasAll(['uid', 'name', 'storeId', 'enteredAt'])
+        && data.keys().hasOnly(['uid', 'name', 'storeId', 'enteredAt'])
+        && isValidId(data.uid)
+        && data.uid == request.auth.uid
+        && data.name is string && data.name.size() >= 3 && data.name.size() <= 60
+        && data.storeId is string && data.storeId == 'kdkmp-glagaharum'
+        && data.enteredAt is timestamp;
     }
 
     function isValidCategory(data) {
@@ -501,6 +517,17 @@ service cloud.firestore {
         && incoming().updatedAt == request.time
         && incoming().diff(existing()).affectedKeys().hasOnly(['label', 'updatedAt']);
       allow delete: if isAdmin() && isValidId(memberUid);
+    }
+
+    // Preview Visitor Logs (Anonymous create-only; Admin read/delete only)
+    match /previewLogs/{logId} {
+      allow get, list: if isAdmin();
+      allow create: if isAnonymousPreview()
+        && isValidId(logId)
+        && isValidPreviewLog(incoming())
+        && incoming().enteredAt == request.time;
+      allow update: if false;
+      allow delete: if isAdmin() && isValidId(logId);
     }
 
     // Categories

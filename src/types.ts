@@ -38,6 +38,14 @@ export interface AccountAccess {
   updatedAt?: Timestamp;
 }
 
+export interface PreviewLog {
+  id: string;
+  uid: string;
+  name: string;
+  storeId: string;
+  enteredAt?: Timestamp;
+}
+
 export interface Category {
   id: string;
   name: string;

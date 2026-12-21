@@ -534,7 +534,7 @@ export const GoodsReceiptView: React.FC<GoodsReceiptViewProps> = ({
 
       {isReadOnly && (
         <div className="bg-amber-50 border border-amber-300 rounded-2xl px-4 py-3 text-xs font-semibold text-amber-950">
-          Mode Peninjau — Anda hanya dapat melihat riwayat penerimaan, foto/PDF surat terima, dan
+          Mode Pratinjau — Anda hanya dapat melihat riwayat penerimaan, foto/PDF surat terima, dan
           mutasi stok tanpa dapat menambah atau membatalkan data.
         </div>
       )}

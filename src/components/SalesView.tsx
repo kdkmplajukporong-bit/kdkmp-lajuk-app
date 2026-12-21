@@ -326,7 +326,7 @@ export const SalesView: React.FC<SalesViewProps> = ({
           </div>
           <div>
             <h2 className="text-sm sm:text-base font-bold text-amber-950">
-              Riwayat &amp; Laporan Penjualan (Mode Peninjau)
+              Riwayat &amp; Laporan Penjualan (Mode Pratinjau)
             </h2>
             <p className="text-xs text-amber-900 mt-0.5 leading-relaxed">
               Pencatatan transaksi penjualan baru dan penghapusan riwayat dinonaktifkan untuk akun

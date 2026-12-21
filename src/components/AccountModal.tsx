@@ -3,6 +3,7 @@ import { signOut, User } from 'firebase/auth';
 import {
   Ban,
   CheckCircle2,
+  Clock,
   Copy,
   Download,
   Eye,
@@ -17,6 +18,7 @@ import {
   X,
 } from 'lucide-react';
 import { auth } from '../firebase';
+import { formatDateTime } from '../lib/formatters';
 import {
   createManagedAccount,
   deleteManagedAccount,
@@ -25,13 +27,17 @@ import {
   updateManagedAccountExport,
   updateManagedAccountRole,
 } from '../services/accountService';
-import { AccountAccess, ADMIN_EMAIL, UserRole } from '../types';
+import { deletePreviewLog, subscribePreviewLogs } from '../services/previewService';
+import { AccountAccess, ADMIN_EMAIL, PreviewLog, UserRole } from '../types';
 
 interface AccountModalProps {
   open: boolean;
   user: User;
   userRole: UserRole;
+  isPreviewSession?: boolean;
+  previewName?: string;
   accountAccess?: AccountAccess | null;
+  onExitPreview?: () => void;
   onClose: () => void;
   onNotify: (type: 'success' | 'error' | 'info', message: string) => void;
 }
@@ -40,7 +46,10 @@ export const AccountModal: React.FC<AccountModalProps> = ({
   open,
   user,
   userRole,
+  isPreviewSession = false,
+  previewName = '',
   accountAccess,
+  onExitPreview,
   onClose,
   onNotify,
 }) => {
@@ -51,6 +60,11 @@ export const AccountModal: React.FC<AccountModalProps> = ({
   // Managed accounts list (Admin only)
   const [accounts, setAccounts] = useState<AccountAccess[]>([]);
   const [loadingAccounts, setLoadingAccounts] = useState(false);
+
+  // Preview visitor logs (Admin only)
+  const [previewLogs, setPreviewLogs] = useState<PreviewLog[]>([]);
+  const [loadingLogs, setLoadingLogs] = useState(false);
+  const [deletingLogId, setDeletingLogId] = useState<string | null>(null);
 
   // Create account form (Admin only)
   const [newName, setNewName] = useState('');
@@ -81,7 +95,25 @@ export const AccountModal: React.FC<AccountModalProps> = ({
     return unsub;
   }, [open, isAdmin, onNotify]);
 
+  useEffect(() => {
+    if (!open || !isAdmin) return;
+    setLoadingLogs(true);
+    const unsub = subscribePreviewLogs(
+      (items) => {
+        setPreviewLogs(items);
+        setLoadingLogs(false);
+      },
+      (err) => {
+        setLoadingLogs(false);
+        onNotify('error', err.message || 'Gagal memuat riwayat pratinjau.');
+      }
+    );
+    return unsub;
+  }, [open, isAdmin, onNotify]);
+
   if (!open) return null;
+
+  const cleanPreviewName = (previewName || user.displayName || 'Peninjau').trim();
 
   const displayName =
     accountAccess?.displayName || user.displayName || user.email?.split('@')[0] || 'Pengguna';
@@ -218,6 +250,18 @@ export const AccountModal: React.FC<AccountModalProps> = ({
     }
   };
 
+  const handleDeletePreviewLog = async (logId: string) => {
+    setDeletingLogId(logId);
+    try {
+      await deletePreviewLog(logId);
+      onNotify('success', 'Catatan kunjungan pratinjau dihapus.');
+    } catch (err) {
+      onNotify('error', err instanceof Error ? err.message : 'Gagal menghapus catatan kunjungan.');
+    } finally {
+      setDeletingLogId(null);
+    }
+  };
+
   return (
     <div className="fixed inset-0 z-50 bg-black/55 backdrop-blur-xs flex items-end sm:items-center justify-center p-0 sm:p-4">
       <div className="w-full sm:max-w-lg max-h-[92vh] bg-white rounded-t-3xl sm:rounded-3xl flex flex-col overflow-hidden shadow-xl">
@@ -225,7 +269,7 @@ export const AccountModal: React.FC<AccountModalProps> = ({
         <div className="px-5 py-4 border-b border-slate-200 flex items-center justify-between shrink-0">
           <div>
             <h3 className="text-base font-bold text-slate-900">
-              {isAdmin ? 'Akun & Kelola Akses' : 'Profil Akun'}
+              {isAdmin ? 'Akun & Kelola Akses' : isPreviewSession ? 'Sesi Pratinjau' : 'Profil Akun'}
             </h3>
             <p className="text-xs text-slate-500">KDKMP GLAGAHARUM</p>
           </div>
@@ -246,30 +290,50 @@ export const AccountModal: React.FC<AccountModalProps> = ({
             <div className="flex items-center justify-between gap-2">
               <div className="min-w-0">
                 <p className="text-sm font-extrabold text-slate-900 truncate">
-                  {displayName}
+                  {isPreviewSession ? `Pratinjau: ${cleanPreviewName}` : displayName}
                 </p>
-                <p className="text-xs text-slate-500 truncate">{user.email}</p>
+                <p className="text-xs text-slate-500 truncate">
+                  {isPreviewSession ? 'Sesi pratinjau tanpa email & password' : user.email}
+                </p>
               </div>
-              {roleBadge}
+              {isPreviewSession ? (
+                <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-md bg-amber-100 border border-amber-300 text-amber-900 text-[11px] font-extrabold shrink-0">
+                  <Eye className="w-3 h-3" />
+                  Pratinjau
+                </span>
+              ) : (
+                roleBadge
+              )}
             </div>
 
-            <div className="flex items-center justify-between gap-2 pt-2 border-t border-slate-200">
-              <span className="text-xs text-slate-500">ID Akun (UID)</span>
-              <button
-                type="button"
-                onClick={handleCopyUid}
-                className="text-xs font-mono text-red-600 hover:text-red-700 inline-flex items-center gap-1"
-              >
-                <span className="truncate max-w-[160px]">{user.uid}</span>
-                <Copy className="w-3.5 h-3.5 shrink-0" />
-              </button>
-            </div>
+            {!isPreviewSession && (
+              <div className="flex items-center justify-between gap-2 pt-2 border-t border-slate-200">
+                <span className="text-xs text-slate-500">ID Akun (UID)</span>
+                <button
+                  type="button"
+                  onClick={handleCopyUid}
+                  className="text-xs font-mono text-red-600 hover:text-red-700 inline-flex items-center gap-1"
+                >
+                  <span className="truncate max-w-[160px]">{user.uid}</span>
+                  <Copy className="w-3.5 h-3.5 shrink-0" />
+                </button>
+              </div>
+            )}
 
             {userRole === 'viewer' && (
               <div className="rounded-xl bg-amber-100 border border-amber-300 px-3 py-2 text-[11px] font-semibold text-amber-950 leading-relaxed">
-                Akun ini berstatus <strong>Peninjau</strong> (review only). Anda bisa melihat
-                semua menu, riwayat, laporan, dan foto dokumen, namun tidak dapat mengubah atau
-                menghapus data apa pun.
+                {isPreviewSession ? (
+                  <>
+                    <strong>Mode Pratinjau</strong> - Hanya bisa melihat, tidak bisa mengubah data.
+                    Anda dapat meninjau semua menu, riwayat, laporan, dan foto dokumen.
+                  </>
+                ) : (
+                  <>
+                    Akun ini berstatus <strong>Peninjau</strong> (review only). Anda bisa melihat
+                    semua menu, riwayat, laporan, dan foto dokumen, namun tidak dapat mengubah atau
+                    menghapus data apa pun.
+                  </>
+                )}
               </div>
             )}
           </div>
@@ -538,21 +602,95 @@ export const AccountModal: React.FC<AccountModalProps> = ({
                   </div>
                 )}
               </div>
+
+              {/* Admin Only: Preview Visitor Logs */}
+              <div className="space-y-2.5 pt-2 border-t border-slate-200">
+                <div className="flex items-center justify-between">
+                  <h4 className="text-sm font-bold text-slate-900 inline-flex items-center gap-1.5">
+                    <Clock className="w-4 h-4 text-amber-600" />
+                    Riwayat Pratinjau ({previewLogs.length})
+                  </h4>
+                  <span className="text-[10px] font-bold px-2 py-0.5 rounded-md bg-amber-100 text-amber-900">
+                    Log Pengunjung
+                  </span>
+                </div>
+
+                {loadingLogs ? (
+                  <div className="p-4 rounded-2xl border border-slate-200 text-center text-xs text-slate-500 flex items-center justify-center gap-2">
+                    <Loader2 className="w-4 h-4 animate-spin text-amber-600" />
+                    Memuat riwayat pengunjung pratinjau...
+                  </div>
+                ) : previewLogs.length === 0 ? (
+                  <div className="p-4 rounded-2xl border border-slate-200 bg-slate-50 text-center text-xs text-slate-500">
+                    Belum ada pengunjung yang masuk melalui mode Pratinjau.
+                  </div>
+                ) : (
+                  <div className="space-y-2 max-h-60 overflow-y-auto pr-0.5">
+                    {previewLogs.map((log) => (
+                      <div
+                        key={log.id}
+                        className="px-3.5 py-2.5 rounded-xl border border-slate-200 bg-white flex items-center justify-between gap-2"
+                      >
+                        <div className="min-w-0">
+                          <p className="text-xs font-bold text-slate-900 truncate">
+                            {log.name}
+                          </p>
+                          <p className="text-[11px] text-slate-500 mt-0.5">
+                            Masuk: {formatDateTime(log.enteredAt)}
+                          </p>
+                        </div>
+                        <button
+                          type="button"
+                          disabled={deletingLogId === log.id}
+                          onClick={() => handleDeletePreviewLog(log.id)}
+                          aria-label={`Hapus catatan ${log.name}`}
+                          title="Hapus catatan kunjungan"
+                          className="min-w-[34px] min-h-[34px] rounded-lg border border-red-200 bg-red-50 hover:bg-red-100 text-red-700 inline-flex items-center justify-center shrink-0 disabled:opacity-50"
+                        >
+                          {deletingLogId === log.id ? (
+                            <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                          ) : (
+                            <Trash2 className="w-3.5 h-3.5" />
+                          )}
+                        </button>
+                      </div>
+                    ))}
+                  </div>
+                )}
+              </div>
             </div>
           )}
 
-          {/* Logout Button */}
-          <button
-            type="button"
-            onClick={() => {
-              onClose();
-              signOut(auth);
-            }}
-            className="w-full min-h-[46px] rounded-xl bg-red-600 hover:bg-red-700 text-white text-sm font-semibold inline-flex items-center justify-center gap-2"
-          >
-            <LogOut className="w-4 h-4" />
-            Keluar dari Akun
-          </button>
+          {/* Logout / Exit Preview Button */}
+          {isPreviewSession ? (
+            <button
+              type="button"
+              onClick={() => {
+                onClose();
+                if (onExitPreview) {
+                  onExitPreview();
+                } else {
+                  signOut(auth);
+                }
+              }}
+              className="w-full min-h-[46px] rounded-xl bg-amber-400 hover:bg-amber-500 text-amber-950 text-sm font-extrabold inline-flex items-center justify-center gap-2 transition-colors"
+            >
+              <LogOut className="w-4 h-4" />
+              Keluar Pratinjau
+            </button>
+          ) : (
+            <button
+              type="button"
+              onClick={() => {
+                onClose();
+                signOut(auth);
+              }}
+              className="w-full min-h-[46px] rounded-xl bg-red-600 hover:bg-red-700 text-white text-sm font-semibold inline-flex items-center justify-center gap-2"
+            >
+              <LogOut className="w-4 h-4" />
+              Keluar dari Akun
+            </button>
+          )}
         </div>
       </div>
 
