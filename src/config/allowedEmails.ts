@@ -12,4 +12,4 @@ export const isEmailAllowed = (email: string | null | undefined): boolean => {
   return ALLOWED_EMAILS.map(e => e.toLowerCase().trim()).includes(email.toLowerCase().trim());
 };
 
-export const UNAUTHORIZED_MESSAGE = 'Akses Ditolak: Email Anda tidak terdaftar sebagai pengurus KDKMP LAJUK. Silakan hubungi Admin.';
+export const UNAUTHORIZED_EMAIL_MESSAGE = 'Akses Ditolak: Email Anda tidak terdaftar sebagai pengurus KDKMP LAJUK. Silakan hubungi Admin.';
