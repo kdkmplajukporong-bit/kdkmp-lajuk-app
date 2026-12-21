@@ -21,6 +21,7 @@ import {
   isImageMime,
   isPdfMime,
 } from '../lib/attachmentUtils';
+import { formatCartonItemHeadline } from '../lib/cartonUtils';
 import { formatDateTime, formatNumber, formatRupiah } from '../lib/formatters';
 import {
   cancelGoodsReceiptTransaction,
@@ -269,41 +270,91 @@ export const GoodsReceiptDetailModal: React.FC<GoodsReceiptDetailModalProps> = (
                   </div>
 
                   <div className="border border-slate-200 rounded-2xl divide-y divide-slate-100 overflow-hidden">
-                    {items.map((item) => (
-                      <div key={item.id} className="p-3.5 bg-white space-y-1.5">
-                        <div className="flex items-start justify-between gap-2">
-                          <div className="min-w-0">
-                            <p className="text-sm font-bold text-slate-900 leading-snug">
-                              {item.productName}
-                              {item.isNewProduct && (
-                                <span className="ml-1.5 text-[11px] font-semibold text-red-600">
-                                  · Produk Baru
-                                </span>
-                              )}
-                            </p>
-                            <p className="text-xs text-slate-500 font-mono tabular-nums mt-0.5">
-                              {item.barcode} · {item.category}
+                    {items.map((item) => {
+                      const hasCarton =
+                        Number(item.cartonCount || 0) > 0 && Number(item.pcsPerCarton || 0) > 0;
+                      const unitLabel = item.unit || 'pcs';
+                      const headline = formatCartonItemHeadline(
+                        item.productName,
+                        item.cartonCount,
+                        item.pcsPerCarton,
+                        item.loosePcs,
+                        item.totalPcs ?? item.qty,
+                        unitLabel
+                      );
+                      const perPcsPrice = item.hargaPerPcs ?? item.hargaBeli;
+                      const perCartonPrice = Number(item.hargaPerKarton || 0);
+
+                      return (
+                        <div key={item.id} className="p-3.5 bg-white space-y-1.5">
+                          <div className="flex items-start justify-between gap-2">
+                            <div className="min-w-0">
+                              <p className="text-sm font-bold text-slate-900 leading-snug">
+                                {headline}
+                                {item.isNewProduct && (
+                                  <span className="ml-1.5 text-[11px] font-semibold text-red-600">
+                                    · Produk Baru
+                                  </span>
+                                )}
+                              </p>
+                              <p className="text-xs text-slate-500 font-mono tabular-nums mt-0.5">
+                                {item.barcode} · {item.category}
+                              </p>
+                            </div>
+                            <p className="text-sm font-bold text-slate-900 font-mono tabular-nums shrink-0">
+                              {formatRupiah(item.subtotal)}
                             </p>
                           </div>
-                          <p className="text-sm font-bold text-slate-900 font-mono tabular-nums shrink-0">
-                            {formatRupiah(item.subtotal)}
-                          </p>
+
+                          <div className="flex flex-wrap items-center justify-between gap-2 text-xs text-slate-600 pt-1">
+                            <div className="space-y-0.5 tabular-nums">
+                              {hasCarton ? (
+                                <p>
+                                  <strong className="text-slate-900">
+                                    {formatNumber(item.cartonCount || 0)} karton &times;{' '}
+                                    {formatNumber(item.pcsPerCarton || 0)} {unitLabel}
+                                    {Number(item.loosePcs || 0) > 0
+                                      ? ` + ${formatNumber(item.loosePcs || 0)} lepas`
+                                      : ''}{' '}
+                                    = {formatNumber(item.totalPcs ?? item.qty)} {unitLabel}
+                                  </strong>
+                                </p>
+                              ) : (
+                                <p>
+                                  Masuk:{' '}
+                                  <strong className="text-slate-900">
+                                    {formatNumber(item.qty)} {unitLabel}
+                                  </strong>
+                                </p>
+                              )}
+                              <p className="text-[11px] text-slate-500">
+                                Harga:{' '}
+                                <span className="font-semibold text-slate-700">
+                                  {formatRupiah(perPcsPrice)} / {unitLabel}
+                                </span>
+                                {hasCarton && perCartonPrice > 0 && (
+                                  <>
+                                    {' '}
+                                    ·{' '}
+                                    <span className="font-semibold text-slate-700">
+                                      {formatRupiah(perCartonPrice)} / karton
+                                    </span>
+                                  </>
+                                )}
+                              </p>
+                            </div>
+
+                            <span className="inline-flex items-center gap-1 font-mono text-[11px] text-slate-500 tabular-nums">
+                              Stok: {formatNumber(item.stockBefore)}
+                              <ArrowRight className="w-3 h-3 text-emerald-600" />
+                              <strong className="text-emerald-700">
+                                {formatNumber(item.stockAfter)}
+                              </strong>
+                            </span>
+                          </div>
                         </div>
-                        <div className="flex flex-wrap items-center justify-between gap-2 text-xs text-slate-600 pt-1">
-                          <span className="tabular-nums">
-                            Masuk: <strong className="text-slate-900">{formatNumber(item.qty)} {item.unit}</strong>{' '}
-                            &times; {formatRupiah(item.hargaBeli)}
-                          </span>
-                          <span className="inline-flex items-center gap-1 font-mono text-[11px] text-slate-500 tabular-nums">
-                            Stok: {formatNumber(item.stockBefore)}
-                            <ArrowRight className="w-3 h-3 text-emerald-600" />
-                            <strong className="text-emerald-700">
-                              {formatNumber(item.stockAfter)}
-                            </strong>
-                          </span>
-                        </div>
-                      </div>
-                    ))}
+                      );
+                    })}
                   </div>
                 </section>
 

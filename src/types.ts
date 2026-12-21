@@ -112,6 +112,7 @@ export interface GoodsReceipt {
   totalQty: number;
   totalAmount: number;
   attachmentCount: number;
+  itemsSummary?: string;
   status: GoodsReceiptStatus;
   createdByName: string;
   cancelledByName?: string;
@@ -137,6 +138,13 @@ export interface GoodsReceiptItem {
   stockBefore: number;
   stockAfter: number;
   isNewProduct: boolean;
+  cartonCount?: number;
+  pcsPerCarton?: number;
+  loosePcs?: number;
+  totalPcs?: number;
+  priceInputMode?: 'carton' | 'pcs';
+  hargaPerKarton?: number;
+  hargaPerPcs?: number;
   storeId: string;
   ownerId: string;
   createdAt?: Timestamp;

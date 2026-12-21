@@ -16,12 +16,20 @@ import {
   PreparedAttachment,
   splitDataUrlIntoChunks,
 } from '../lib/attachmentUtils';
+import {
+  formatCancelMutationNote,
+  formatCartonItemHeadline,
+  formatReceiptMutationNote,
+  PriceInputMode,
+  rememberPcsPerCarton,
+} from '../lib/cartonUtils';
 import { handleFirestoreError, OperationType } from '../lib/firestoreError';
 import { generateEan13Barcode, makeSafeDocId } from '../lib/formatters';
 import {
   GoodsReceipt,
   GoodsReceiptAttachment,
   GoodsReceiptItem,
+  StockMutation,
   STORE_ID,
 } from '../types';
 
@@ -35,8 +43,16 @@ export interface ReceiptLineInput {
   newHargaJual?: number;
   // Common fields
   unit: string;
-  qty: number;
-  hargaBeli: number;
+  qty: number; // totalPcs
+  hargaBeli: number; // hargaPerPcs
+  // Carton breakdown fields
+  cartonCount: number;
+  pcsPerCarton: number;
+  loosePcs: number;
+  priceInputMode: PriceInputMode;
+  hargaPerKarton: number;
+  hargaPerPcs: number;
+  subtotal: number;
 }
 
 export interface CreateGoodsReceiptInput {
@@ -76,6 +92,42 @@ export function subscribeGoodsReceipts(
     (error) => {
       try {
         handleFirestoreError(error, OperationType.LIST, 'goodsReceipts');
+      } catch (wrapped) {
+        onError(wrapped as Error);
+      }
+    }
+  );
+}
+
+export function subscribeStockMutations(
+  user: User,
+  isStoreAuthorized: boolean,
+  onData: (items: StockMutation[]) => void,
+  onError: (err: Error) => void
+) {
+  const colRef = collection(db, 'stockMutations');
+  const q = isStoreAuthorized
+    ? query(colRef, where('storeId', '==', STORE_ID), limit(100))
+    : query(colRef, where('ownerId', '==', user.uid), limit(100));
+
+  return onSnapshot(
+    q,
+    (snapshot) => {
+      const list: StockMutation[] = snapshot.docs.map((d) => ({
+        id: d.id,
+        ...(d.data() as Omit<StockMutation, 'id'>),
+      }));
+      list.sort((a, b) => {
+        const ta = a.createdAt?.toMillis() ?? 0;
+        const tb = b.createdAt?.toMillis() ?? 0;
+        if (ta !== tb) return tb - ta;
+        return (b.receiptDate || '').localeCompare(a.receiptDate || '');
+      });
+      onData(list);
+    },
+    (error) => {
+      try {
+        handleFirestoreError(error, OperationType.LIST, 'stockMutations');
       } catch (wrapped) {
         onError(wrapped as Error);
       }
@@ -190,6 +242,7 @@ export async function createGoodsReceiptTransaction(
           unit: string;
           stokGudang: number;
           hargaBeli: number;
+          isiPerKarton: number;
         }
       >();
 
@@ -207,15 +260,18 @@ export async function createGoodsReceiptTransaction(
           unit: String(d.unit || 'pcs').slice(0, 30),
           stokGudang: Math.max(0, Math.round(Number(d.stokGudang || 0))),
           hargaBeli: Math.max(0, Number(d.hargaBeli || 0)),
+          isiPerKarton: Math.max(1, Math.round(Number(d.isiPerKarton || 1))),
         });
       }
 
       // 2. Compute running stock per existing product (in case user added same product on multiple rows)
       const runningStock = new Map<string, number>();
       const finalHargaBeli = new Map<string, number>();
+      const finalIsiPerKarton = new Map<string, number>();
       for (const [pid, info] of productSnaps.entries()) {
         runningStock.set(pid, info.stokGudang);
         finalHargaBeli.set(pid, info.hargaBeli);
+        finalIsiPerKarton.set(pid, info.isiPerKarton);
       }
 
       let totalQty = 0;
@@ -227,29 +283,62 @@ export async function createGoodsReceiptTransaction(
         barcode: string;
         category: string;
         unit: string;
-        qty: number;
-        hargaBeli: number;
+        qty: number; // totalPcs
+        hargaBeli: number; // hargaPerPcs
         subtotal: number;
         stockBefore: number;
         stockAfter: number;
         isNewProduct: boolean;
         newHargaJual?: number;
+        cartonCount: number;
+        pcsPerCarton: number;
+        loosePcs: number;
+        priceInputMode: PriceInputMode;
+        hargaPerKarton: number;
+        hargaPerPcs: number;
       }> = [];
 
       for (const line of input.lines) {
-        const safeQty = Math.max(1, Math.round(Number(line.qty) || 0));
-        const safeHargaBeli = Math.min(1000000000, Math.max(0, Number(line.hargaBeli) || 0));
-        const subtotal = safeQty * safeHargaBeli;
+        const cartonCount = Math.min(1000000, Math.max(0, Math.round(Number(line.cartonCount) || 0)));
+        const pcsPerCarton = Math.min(100000, Math.max(0, Math.round(Number(line.pcsPerCarton) || 0)));
+        const loosePcs = Math.min(10000000, Math.max(0, Math.round(Number(line.loosePcs) || 0)));
 
-        totalQty += safeQty;
+        if (cartonCount > 0 && pcsPerCarton < 1) {
+          throw new Error('Isi per karton wajib diisi lebih dari 0 jika Jumlah Karton > 0.');
+        }
+
+        const totalPcs = cartonCount * pcsPerCarton + loosePcs;
+        if (totalPcs < 1) {
+          throw new Error('Total pcs harus lebih dari 0 saat disimpan.');
+        }
+
+        const priceInputMode: PriceInputMode = line.priceInputMode === 'carton' ? 'carton' : 'pcs';
+        const hargaPerKarton = Math.min(10000000000, Math.max(0, Number(line.hargaPerKarton) || 0));
+        const hargaPerPcs = Math.min(1000000000, Math.max(0, Number(line.hargaPerPcs ?? line.hargaBeli) || 0));
+        const subtotal = Math.min(
+          100000000000,
+          Math.max(
+            0,
+            Math.round(
+              (priceInputMode === 'carton'
+                ? cartonCount * hargaPerKarton + loosePcs * hargaPerPcs
+                : totalPcs * hargaPerPcs) * 100
+            ) / 100
+          )
+        );
+
+        totalQty += totalPcs;
         totalAmount += subtotal;
 
         if (line.mode === 'existing' && line.productId) {
           const info = productSnaps.get(line.productId)!;
           const before = runningStock.get(line.productId)!;
-          const after = before + safeQty;
+          const after = before + totalPcs;
           runningStock.set(line.productId, after);
-          finalHargaBeli.set(line.productId, safeHargaBeli);
+          finalHargaBeli.set(line.productId, hargaPerPcs);
+          if (pcsPerCarton > 0) {
+            finalIsiPerKarton.set(line.productId, pcsPerCarton);
+          }
 
           resolvedLines.push({
             productId: line.productId,
@@ -257,12 +346,18 @@ export async function createGoodsReceiptTransaction(
             barcode: info.barcode,
             category: info.category,
             unit: (line.unit || info.unit || 'pcs').trim().slice(0, 30),
-            qty: safeQty,
-            hargaBeli: safeHargaBeli,
+            qty: totalPcs,
+            hargaBeli: hargaPerPcs,
             subtotal,
             stockBefore: before,
             stockAfter: after,
             isNewProduct: false,
+            cartonCount,
+            pcsPerCarton,
+            loosePcs,
+            priceInputMode,
+            hargaPerKarton,
+            hargaPerPcs,
           });
         } else {
           const newProdId = makeSafeDocId('prd');
@@ -284,16 +379,36 @@ export async function createGoodsReceiptTransaction(
             barcode: newBarcode,
             category: newCategory,
             unit: newUnit,
-            qty: safeQty,
-            hargaBeli: safeHargaBeli,
+            qty: totalPcs,
+            hargaBeli: hargaPerPcs,
             subtotal,
             stockBefore: 0,
-            stockAfter: safeQty,
+            stockAfter: totalPcs,
             isNewProduct: true,
             newHargaJual,
+            cartonCount,
+            pcsPerCarton,
+            loosePcs,
+            priceInputMode,
+            hargaPerKarton,
+            hargaPerPcs,
           });
         }
       }
+
+      const itemsSummary = resolvedLines
+        .map((rl) =>
+          formatCartonItemHeadline(
+            rl.productName,
+            rl.cartonCount,
+            rl.pcsPerCarton,
+            rl.loosePcs,
+            rl.qty,
+            rl.unit
+          )
+        )
+        .join(' · ')
+        .slice(0, 500);
 
       // 3. Write receipt header FIRST
       tx.set(receiptRef, {
@@ -305,6 +420,7 @@ export async function createGoodsReceiptTransaction(
         totalQty,
         totalAmount,
         attachmentCount: input.attachments.length,
+        itemsSummary,
         status: 'active',
         createdByName,
         storeId: STORE_ID,
@@ -313,7 +429,7 @@ export async function createGoodsReceiptTransaction(
         updatedAt: serverTimestamp(),
       });
 
-      // 4. Create new products
+      // 4. Create new products (remember isiPerKarton)
       for (const rl of resolvedLines) {
         if (rl.isNewProduct) {
           tx.set(doc(db, 'products', rl.productId), {
@@ -321,7 +437,7 @@ export async function createGoodsReceiptTransaction(
             barcode: rl.barcode,
             category: rl.category,
             unit: rl.unit,
-            isiPerKarton: 1,
+            isiPerKarton: rl.pcsPerCarton > 0 ? rl.pcsPerCarton : 1,
             stokGudang: rl.stockAfter,
             stokDisplay: 0,
             minStok: 5,
@@ -335,13 +451,24 @@ export async function createGoodsReceiptTransaction(
         }
       }
 
-      // 5. Update existing products (stokGudang + latest hargaBeli)
+      // 5. Update existing products (stokGudang += totalPcs, latest hargaBeli per pcs, latest isiPerKarton)
       for (const pid of existingProductIds) {
-        tx.update(doc(db, 'products', pid), {
-          stokGudang: runningStock.get(pid)!,
-          hargaBeli: finalHargaBeli.get(pid)!,
-          updatedAt: serverTimestamp(),
-        });
+        const prevInfo = productSnaps.get(pid)!;
+        const nextIsi = finalIsiPerKarton.get(pid)!;
+        if (nextIsi !== prevInfo.isiPerKarton) {
+          tx.update(doc(db, 'products', pid), {
+            stokGudang: runningStock.get(pid)!,
+            hargaBeli: finalHargaBeli.get(pid)!,
+            isiPerKarton: nextIsi,
+            updatedAt: serverTimestamp(),
+          });
+        } else {
+          tx.update(doc(db, 'products', pid), {
+            stokGudang: runningStock.get(pid)!,
+            hargaBeli: finalHargaBeli.get(pid)!,
+            updatedAt: serverTimestamp(),
+          });
+        }
       }
 
       // 6. Write line items + stock mutations audit ledger
@@ -360,6 +487,13 @@ export async function createGoodsReceiptTransaction(
           stockBefore: rl.stockBefore,
           stockAfter: rl.stockAfter,
           isNewProduct: rl.isNewProduct,
+          cartonCount: rl.cartonCount,
+          pcsPerCarton: rl.pcsPerCarton,
+          loosePcs: rl.loosePcs,
+          totalPcs: rl.qty,
+          priceInputMode: rl.priceInputMode,
+          hargaPerKarton: rl.hargaPerKarton,
+          hargaPerPcs: rl.hargaPerPcs,
           storeId: STORE_ID,
           ownerId: user.uid,
           createdAt: serverTimestamp(),
@@ -367,6 +501,16 @@ export async function createGoodsReceiptTransaction(
         });
 
         const mutId = makeSafeDocId('mut');
+        const mutationNote = formatReceiptMutationNote({
+          totalPcs: rl.qty,
+          cartonCount: rl.cartonCount,
+          pcsPerCarton: rl.pcsPerCarton,
+          loosePcs: rl.loosePcs,
+          supplierName: safeSupplier,
+          receiptDate: safeDate,
+          unit: rl.unit,
+        });
+
         tx.set(doc(db, 'stockMutations', mutId), {
           receiptDate: safeDate,
           productId: rl.productId,
@@ -382,6 +526,7 @@ export async function createGoodsReceiptTransaction(
           receiptNumber: safeNumber,
           supplierName: safeSupplier,
           createdByName,
+          note: mutationNote,
           storeId: STORE_ID,
           ownerId: user.uid,
           createdAt: serverTimestamp(),
@@ -389,6 +534,13 @@ export async function createGoodsReceiptTransaction(
         });
       }
     });
+
+    // Save remembered isiPerKarton in localStorage for instant prefill on next receipt
+    for (const line of input.lines) {
+      if (line.mode === 'existing' && line.productId && line.pcsPerCarton > 0) {
+        rememberPcsPerCarton(line.productId, line.pcsPerCarton);
+      }
+    }
   } catch (error) {
     if (error instanceof Error && !error.message.toLowerCase().includes('permission')) {
       throw error;
@@ -538,6 +690,15 @@ export async function cancelGoodsReceiptTransaction(
       // Write reversal stock mutations
       for (const rev of reversals) {
         const mutId = makeSafeDocId('mut');
+        const cancelNote = formatCancelMutationNote({
+          totalPcs: rev.item.qty,
+          cartonCount: rev.item.cartonCount,
+          pcsPerCarton: rev.item.pcsPerCarton,
+          loosePcs: rev.item.loosePcs,
+          supplierName: receipt.supplierName,
+          receiptDate: receipt.receiptDate,
+          unit: rev.item.unit,
+        });
         tx.set(doc(db, 'stockMutations', mutId), {
           receiptDate: receipt.receiptDate,
           productId: rev.item.productId,
@@ -553,6 +714,7 @@ export async function cancelGoodsReceiptTransaction(
           receiptNumber: receipt.receiptNumber,
           supplierName: receipt.supplierName,
           createdByName: cancelledByName,
+          note: cancelNote,
           storeId: STORE_ID,
           ownerId: user.uid,
           createdAt: serverTimestamp(),

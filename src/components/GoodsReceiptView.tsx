@@ -1,7 +1,9 @@
-import React, { useMemo, useRef, useState } from 'react';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { User } from 'firebase/auth';
 import {
   AlertTriangle,
+  ArrowDownLeft,
+  ArrowUpRight,
   Camera,
   CheckCircle2,
   ClipboardCheck,
@@ -24,15 +26,24 @@ import {
   prepareAttachmentFile,
   PreparedAttachment,
 } from '../lib/attachmentUtils';
-import { formatNumber, formatRupiah } from '../lib/formatters';
+import {
+  calculateCartonTotals,
+  formatCartonFormula,
+  getRememberedPcsPerCarton,
+  parseNonNegativeInt,
+  PriceInputMode,
+} from '../lib/cartonUtils';
+import { formatDateTime, formatNumber, formatRupiah } from '../lib/formatters';
 import {
   createGoodsReceiptTransaction,
   ReceiptLineInput,
+  subscribeStockMutations,
 } from '../services/goodsReceiptService';
 import {
   Category,
   GoodsReceipt,
   Product,
+  StockMutation,
   UNIT_OPTIONS,
 } from '../types';
 import { GoodsReceiptDetailModal } from './GoodsReceiptDetailModal';
@@ -56,8 +67,11 @@ interface DraftLine {
   newUnit: string;
   newHargaJual: string;
   unit: string;
-  qty: string;
-  hargaBeli: string;
+  cartonCount: string;
+  pcsPerCarton: string;
+  loosePcs: string;
+  priceInputMode: PriceInputMode;
+  priceValue: string;
 }
 
 function createEmptyLine(defaultCategory: string): DraftLine {
@@ -71,9 +85,22 @@ function createEmptyLine(defaultCategory: string): DraftLine {
     newUnit: 'pcs',
     newHargaJual: '',
     unit: 'pcs',
-    qty: '1',
-    hargaBeli: '',
+    cartonCount: '0',
+    pcsPerCarton: '',
+    loosePcs: '0',
+    priceInputMode: 'carton',
+    priceValue: '',
   };
+}
+
+function getLineCalc(line: DraftLine) {
+  return calculateCartonTotals({
+    cartonCount: parseNonNegativeInt(line.cartonCount),
+    pcsPerCarton: parseNonNegativeInt(line.pcsPerCarton),
+    loosePcs: parseNonNegativeInt(line.loosePcs),
+    priceInputMode: line.priceInputMode,
+    priceValue: Number(line.priceValue) || 0,
+  });
 }
 
 export const GoodsReceiptView: React.FC<GoodsReceiptViewProps> = ({
@@ -111,7 +138,20 @@ export const GoodsReceiptView: React.FC<GoodsReceiptViewProps> = ({
   // === History Filter State ===
   const [historySearch, setHistorySearch] = useState('');
   const [historyDate, setHistoryDate] = useState('');
+  const [historyMode, setHistoryMode] = useState<'receipts' | 'mutations'>('receipts');
+  const [mutations, setMutations] = useState<StockMutation[]>([]);
   const [selectedReceipt, setSelectedReceipt] = useState<GoodsReceipt | null>(null);
+
+  useEffect(() => {
+    if (subTab !== 'history' || historyMode !== 'mutations') return;
+    const unsub = subscribeStockMutations(
+      user,
+      isStoreAuthorized,
+      (items) => setMutations(items),
+      (err) => onNotify('error', err.message || 'Gagal memuat riwayat mutasi stok.')
+    );
+    return unsub;
+  }, [subTab, historyMode, user, isStoreAuthorized, onNotify]);
 
   const productMap = useMemo(() => {
     const map = new Map<string, Product>();
@@ -139,11 +179,11 @@ export const GoodsReceiptView: React.FC<GoodsReceiptViewProps> = ({
   }, [products, pickerQuery]);
 
   const totalAmount = useMemo(() => {
-    return lines.reduce((sum, line) => {
-      const q = Math.max(0, Math.round(Number(line.qty) || 0));
-      const h = Math.max(0, Number(line.hargaBeli) || 0);
-      return sum + q * h;
-    }, 0);
+    return lines.reduce((sum, line) => sum + getLineCalc(line).subtotal, 0);
+  }, [lines]);
+
+  const totalAllPcs = useMemo(() => {
+    return lines.reduce((sum, line) => sum + getLineCalc(line).totalPcs, 0);
   }, [lines]);
 
   const filteredReceipts = useMemo(() => {
@@ -175,15 +215,41 @@ export const GoodsReceiptView: React.FC<GoodsReceiptViewProps> = ({
   };
 
   const handlePickExistingProduct = (lineId: string, product: Product) => {
+    const rememberedPcs = getRememberedPcsPerCarton(product.id, product.isiPerKarton);
+    const initialMode: PriceInputMode = rememberedPcs > 1 ? 'carton' : 'pcs';
+    const initialPrice =
+      product.hargaBeli > 0
+        ? initialMode === 'carton'
+          ? String(Math.round(product.hargaBeli * rememberedPcs * 100) / 100)
+          : String(product.hargaBeli)
+        : '';
+
     updateLine(lineId, {
       mode: 'existing',
       productId: product.id,
       productSearch: product.name,
       unit: product.unit || 'pcs',
-      hargaBeli: product.hargaBeli > 0 ? String(product.hargaBeli) : '',
+      pcsPerCarton: rememberedPcs > 0 ? String(rememberedPcs) : '',
+      priceInputMode: initialMode,
+      priceValue: initialPrice,
     });
     setPickerLineId(null);
     setPickerQuery('');
+  };
+
+  const handleTogglePriceMode = (line: DraftLine, nextMode: PriceInputMode) => {
+    if (line.priceInputMode === nextMode) return;
+    const calc = getLineCalc(line);
+    let nextValue = '';
+    if (nextMode === 'carton') {
+      nextValue = calc.hargaPerKarton > 0 ? String(calc.hargaPerKarton) : '';
+    } else {
+      nextValue = calc.hargaPerPcs > 0 ? String(calc.hargaPerPcs) : '';
+    }
+    updateLine(line.localId, {
+      priceInputMode: nextMode,
+      priceValue: nextValue,
+    });
   };
 
   const handleSwitchToNewProduct = (lineId: string) => {
@@ -194,6 +260,9 @@ export const GoodsReceiptView: React.FC<GoodsReceiptViewProps> = ({
       newCategory: defaultCategory,
       newUnit: 'pcs',
       unit: 'pcs',
+      pcsPerCarton: '',
+      priceInputMode: 'carton',
+      priceValue: '',
     });
     setPickerLineId(null);
     setPickerQuery('');
@@ -256,13 +325,25 @@ export const GoodsReceiptView: React.FC<GoodsReceiptViewProps> = ({
     for (let i = 0; i < lines.length; i++) {
       const line = lines[i];
       const rowLabel = `Baris ${i + 1}`;
-      const qty = Math.round(Number(line.qty) || 0);
-      if (qty < 1) {
-        onNotify('error', `${rowLabel}: Jumlah masuk harus minimal 1.`);
+      const calc = getLineCalc(line);
+
+      if (calc.cartonCount > 0 && calc.pcsPerCarton < 1) {
+        onNotify(
+          'error',
+          `${rowLabel}: Isi per karton wajib diisi lebih dari 0 jika Jumlah Karton > 0.`
+        );
         return null;
       }
-      const hargaBeli = Number(line.hargaBeli);
-      if (line.hargaBeli === '' || !Number.isFinite(hargaBeli) || hargaBeli < 0) {
+
+      if (calc.totalPcs < 1) {
+        onNotify(
+          'error',
+          `${rowLabel}: Total pcs tidak boleh 0. Isi Jumlah Karton x Isi per Karton atau Pcs Lepas.`
+        );
+        return null;
+      }
+
+      if (line.priceValue === '' || !Number.isFinite(Number(line.priceValue)) || Number(line.priceValue) < 0) {
         onNotify('error', `${rowLabel}: Harga beli harus diisi dengan angka >= 0.`);
         return null;
       }
@@ -276,8 +357,15 @@ export const GoodsReceiptView: React.FC<GoodsReceiptViewProps> = ({
           mode: 'existing',
           productId: line.productId,
           unit: line.unit.trim() || productMap.get(line.productId)?.unit || 'pcs',
-          qty,
-          hargaBeli,
+          qty: calc.totalPcs,
+          hargaBeli: calc.hargaPerPcs,
+          cartonCount: calc.cartonCount,
+          pcsPerCarton: calc.pcsPerCarton,
+          loosePcs: calc.loosePcs,
+          priceInputMode: line.priceInputMode,
+          hargaPerKarton: calc.hargaPerKarton,
+          hargaPerPcs: calc.hargaPerPcs,
+          subtotal: calc.subtotal,
         });
       } else {
         if (!line.newName.trim()) {
@@ -296,8 +384,15 @@ export const GoodsReceiptView: React.FC<GoodsReceiptViewProps> = ({
           newUnit: line.newUnit.trim() || 'pcs',
           newHargaJual: hargaJual,
           unit: line.newUnit.trim() || 'pcs',
-          qty,
-          hargaBeli,
+          qty: calc.totalPcs,
+          hargaBeli: calc.hargaPerPcs,
+          cartonCount: calc.cartonCount,
+          pcsPerCarton: calc.pcsPerCarton,
+          loosePcs: calc.loosePcs,
+          priceInputMode: line.priceInputMode,
+          hargaPerKarton: calc.hargaPerKarton,
+          hargaPerPcs: calc.hargaPerPcs,
+          subtotal: calc.subtotal,
         });
       }
     }
@@ -605,11 +700,19 @@ export const GoodsReceiptView: React.FC<GoodsReceiptViewProps> = ({
                 const selectedProduct = line.productId
                   ? productMap.get(line.productId) || null
                   : null;
-                const qtyNum = Math.max(0, Math.round(Number(line.qty) || 0));
-                const hargaNum = Math.max(0, Number(line.hargaBeli) || 0);
-                const subtotal = qtyNum * hargaNum;
+                const calc = getLineCalc(line);
+                const unitLabel = (line.mode === 'new' ? line.newUnit : line.unit).trim() || 'pcs';
+                const qtyNum = calc.totalPcs;
+                const missingIsiError = calc.cartonCount > 0 && calc.pcsPerCarton < 1;
                 const stockBefore = selectedProduct ? selectedProduct.stokGudang : 0;
                 const stockAfter = stockBefore + qtyNum;
+                const formulaText = formatCartonFormula(
+                  calc.cartonCount,
+                  calc.pcsPerCarton,
+                  calc.loosePcs,
+                  calc.totalPcs,
+                  unitLabel
+                );
 
                 return (
                   <div
@@ -798,29 +901,104 @@ export const GoodsReceiptView: React.FC<GoodsReceiptViewProps> = ({
                       </div>
                     )}
 
-                    {/* Qty, Satuan, Harga Beli, Subtotal */}
-                    <div className="grid grid-cols-2 sm:grid-cols-4 gap-2.5">
-                      <div>
-                        <label className="block text-xs font-semibold text-slate-700 mb-1">
-                          Jumlah Masuk *
-                        </label>
-                        <input
-                          type="number"
-                          min={1}
-                          max={10000000}
-                          required
-                          value={line.qty}
-                          onChange={(e) =>
-                            updateLine(line.localId, { qty: e.target.value })
-                          }
-                          className="w-full min-h-[44px] px-3 rounded-xl border border-slate-300 bg-white text-sm font-mono font-bold tabular-nums focus:outline-none focus:ring-2 focus:ring-red-500"
-                        />
+                    {/* Input Karton, Isi per Karton, Pcs Lepas, Total Pcs (Otomatis) */}
+                    <div className="space-y-2">
+                      <div className="grid grid-cols-2 sm:grid-cols-4 gap-2.5">
+                        <div>
+                          <label className="block text-xs font-bold text-slate-700 mb-1">
+                            Jumlah Karton
+                          </label>
+                          <input
+                            type="text"
+                            inputMode="numeric"
+                            pattern="[0-9]*"
+                            value={line.cartonCount}
+                            onChange={(e) =>
+                              updateLine(line.localId, {
+                                cartonCount: e.target.value.replace(/[^\d]/g, ''),
+                              })
+                            }
+                            placeholder="0"
+                            className="w-full min-h-[50px] px-3 rounded-xl border border-slate-300 bg-white text-base font-mono font-extrabold text-slate-900 text-center tabular-nums focus:outline-none focus:ring-2 focus:ring-red-500"
+                          />
+                        </div>
+
+                        <div>
+                          <label className="block text-xs font-bold text-slate-700 mb-1">
+                            Isi / Karton ({unitLabel})
+                          </label>
+                          <input
+                            type="text"
+                            inputMode="numeric"
+                            pattern="[0-9]*"
+                            value={line.pcsPerCarton}
+                            onChange={(e) =>
+                              updateLine(line.localId, {
+                                pcsPerCarton: e.target.value.replace(/[^\d]/g, ''),
+                              })
+                            }
+                            placeholder="Contoh: 24"
+                            className={`w-full min-h-[50px] px-3 rounded-xl border bg-white text-base font-mono font-extrabold text-slate-900 text-center tabular-nums focus:outline-none focus:ring-2 ${
+                              missingIsiError
+                                ? 'border-red-500 focus:ring-red-500'
+                                : 'border-slate-300 focus:ring-red-500'
+                            }`}
+                          />
+                        </div>
+
+                        <div>
+                          <label className="block text-xs font-bold text-slate-700 mb-1">
+                            Pcs Lepas (Opsional)
+                          </label>
+                          <input
+                            type="text"
+                            inputMode="numeric"
+                            pattern="[0-9]*"
+                            value={line.loosePcs}
+                            onChange={(e) =>
+                              updateLine(line.localId, {
+                                loosePcs: e.target.value.replace(/[^\d]/g, ''),
+                              })
+                            }
+                            placeholder="0"
+                            className="w-full min-h-[50px] px-3 rounded-xl border border-slate-300 bg-white text-base font-mono font-bold text-slate-900 text-center tabular-nums focus:outline-none focus:ring-2 focus:ring-red-500"
+                          />
+                        </div>
+
+                        <div>
+                          <label className="block text-xs font-bold text-slate-700 mb-1">
+                            Total {unitLabel} (Otomatis)
+                          </label>
+                          <div
+                            aria-live="polite"
+                            className={`w-full min-h-[50px] px-3 rounded-xl border-2 flex items-center justify-center text-lg font-mono font-extrabold tabular-nums select-none ${
+                              calc.totalPcs > 0 && !missingIsiError
+                                ? 'bg-emerald-50 border-emerald-500 text-emerald-700'
+                                : 'bg-red-50 border-red-400 text-red-600'
+                            }`}
+                          >
+                            {formatNumber(calc.totalPcs)}
+                          </div>
+                        </div>
                       </div>
 
-                      <div>
-                        <label className="block text-xs font-semibold text-slate-700 mb-1">
-                          Satuan
-                        </label>
+                      {/* Hitungan jelas di bawah baris barang */}
+                      <div
+                        className={`rounded-xl px-3 py-2 text-xs font-semibold flex items-center justify-between gap-2 ${
+                          missingIsiError
+                            ? 'bg-red-50 border border-red-200 text-red-700'
+                            : calc.totalPcs > 0
+                            ? 'bg-emerald-50/70 border border-emerald-200 text-emerald-900'
+                            : 'bg-slate-100 border border-slate-200 text-slate-600'
+                        }`}
+                      >
+                        <span>
+                          {missingIsiError
+                            ? 'Isi per karton wajib diisi lebih dari 0 karena Jumlah Karton > 0.'
+                            : calc.totalPcs > 0
+                            ? formulaText
+                            : 'Isi Jumlah Karton × Isi per Karton atau Pcs Lepas.'}
+                        </span>
                         <input
                           type="text"
                           value={line.mode === 'new' ? line.newUnit : line.unit}
@@ -833,34 +1011,81 @@ export const GoodsReceiptView: React.FC<GoodsReceiptViewProps> = ({
                               : updateLine(line.localId, { unit: e.target.value })
                           }
                           list="kdkmp-unit-list"
-                          className="w-full min-h-[44px] px-3 rounded-xl border border-slate-300 bg-white text-sm focus:outline-none focus:ring-2 focus:ring-red-500"
+                          aria-label="Satuan barang"
+                          className="w-20 min-h-[30px] px-2 rounded-lg border border-slate-300 bg-white text-[11px] font-semibold text-slate-700 text-center focus:outline-none focus:ring-2 focus:ring-red-500"
                         />
                       </div>
+                    </div>
 
-                      <div>
-                        <label className="block text-xs font-semibold text-slate-700 mb-1">
-                          Harga Beli / Satuan *
-                        </label>
-                        <input
-                          type="number"
-                          min={0}
-                          max={1000000000}
-                          required
-                          value={line.hargaBeli}
-                          onChange={(e) =>
-                            updateLine(line.localId, { hargaBeli: e.target.value })
-                          }
-                          placeholder="0"
-                          className="w-full min-h-[44px] px-3 rounded-xl border border-slate-300 bg-white text-sm font-mono tabular-nums focus:outline-none focus:ring-2 focus:ring-red-500"
-                        />
+                    {/* Cara Input Harga Beli + Subtotal */}
+                    <div className="space-y-2.5 pt-1">
+                      <div className="grid grid-cols-2 gap-1.5 p-1 bg-slate-200/70 rounded-xl">
+                        <button
+                          type="button"
+                          onClick={() => handleTogglePriceMode(line, 'carton')}
+                          className={`min-h-[38px] px-2 rounded-lg text-xs font-bold transition-colors ${
+                            line.priceInputMode === 'carton'
+                              ? 'bg-red-600 text-white shadow-xs'
+                              : 'text-slate-700 hover:text-slate-900'
+                          }`}
+                        >
+                          Harga per Karton
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => handleTogglePriceMode(line, 'pcs')}
+                          className={`min-h-[38px] px-2 rounded-lg text-xs font-bold transition-colors ${
+                            line.priceInputMode === 'pcs'
+                              ? 'bg-red-600 text-white shadow-xs'
+                              : 'text-slate-700 hover:text-slate-900'
+                          }`}
+                        >
+                          Harga per {unitLabel}
+                        </button>
                       </div>
 
-                      <div>
-                        <label className="block text-xs font-semibold text-slate-700 mb-1">
-                          Subtotal
-                        </label>
-                        <div className="w-full min-h-[44px] px-3 rounded-xl border border-slate-200 bg-white flex items-center text-sm font-mono font-bold text-slate-900 tabular-nums truncate">
-                          {formatRupiah(subtotal)}
+                      <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+                        <div>
+                          <label className="block text-xs font-semibold text-slate-700 mb-1">
+                            {line.priceInputMode === 'carton'
+                              ? 'Harga Beli per Karton (Rp) *'
+                              : `Harga Beli per ${unitLabel} (Rp) *`}
+                          </label>
+                          <input
+                            type="text"
+                            inputMode="numeric"
+                            pattern="[0-9]*"
+                            required
+                            value={line.priceValue}
+                            onChange={(e) =>
+                              updateLine(line.localId, {
+                                priceValue: e.target.value.replace(/[^\d.]/g, ''),
+                              })
+                            }
+                            placeholder="0"
+                            className="w-full min-h-[46px] px-3.5 rounded-xl border border-slate-300 bg-white text-sm font-mono font-bold tabular-nums focus:outline-none focus:ring-2 focus:ring-red-500"
+                          />
+                          <p className="text-[11px] text-slate-500 mt-1 tabular-nums">
+                            {line.priceInputMode === 'carton'
+                              ? calc.pcsPerCarton > 0
+                                ? `Otomatis per ${unitLabel}: ${formatRupiah(calc.hargaPerPcs)}`
+                                : 'Isi per karton dulu untuk menghitung harga per pcs'
+                              : calc.pcsPerCarton > 0
+                              ? `Setara per karton: ${formatRupiah(calc.hargaPerKarton)}`
+                              : `Harga satuan per ${unitLabel}`}
+                          </p>
+                        </div>
+
+                        <div>
+                          <label className="block text-xs font-semibold text-slate-700 mb-1">
+                            Subtotal Baris
+                          </label>
+                          <div className="w-full min-h-[46px] px-3.5 rounded-xl border border-slate-200 bg-white flex items-center justify-between text-sm font-mono font-extrabold text-red-600 tabular-nums">
+                            <span className="truncate">{formatRupiah(calc.subtotal)}</span>
+                            <span className="text-[10px] font-sans font-semibold text-slate-500 shrink-0 ml-2">
+                              {formatNumber(calc.totalPcs)} {unitLabel}
+                            </span>
+                          </div>
                         </div>
                       </div>
                     </div>
@@ -907,7 +1132,7 @@ export const GoodsReceiptView: React.FC<GoodsReceiptViewProps> = ({
                   Total Nilai Penerimaan
                 </p>
                 <p className="text-[11px] text-slate-500 tabular-nums">
-                  {lines.length} jenis barang · {attachments.length} dokumen
+                  {lines.length} jenis barang · {formatNumber(totalAllPcs)} total pcs · {attachments.length} dokumen
                 </p>
               </div>
               <p className="text-xl font-extrabold text-red-600 font-mono tabular-nums">
@@ -936,119 +1161,218 @@ export const GoodsReceiptView: React.FC<GoodsReceiptViewProps> = ({
         </form>
       )}
 
-      {/* === TAB 2: RIWAYAT PENERIMAAN === */}
+      {/* === TAB 2: RIWAYAT PENERIMAAN & MUTASI STOK === */}
       {subTab === 'history' && (
         <div className="space-y-4">
-          {/* Search & Date Filter */}
-          <div className="grid grid-cols-1 sm:grid-cols-12 gap-2.5">
-            <div className="sm:col-span-8 relative">
-              <Search className="w-4 h-4 text-slate-400 absolute left-3.5 top-1/2 -translate-y-1/2" />
-              <input
-                type="text"
-                value={historySearch}
-                onChange={(e) => setHistorySearch(e.target.value)}
-                placeholder="Cari supplier atau nomor surat jalan..."
-                className="w-full min-h-[46px] pl-10 pr-9 rounded-xl bg-white border border-slate-300 text-sm focus:outline-none focus:ring-2 focus:ring-red-500"
-              />
-              {historySearch && (
-                <button
-                  type="button"
-                  onClick={() => setHistorySearch('')}
-                  aria-label="Hapus pencarian"
-                  className="absolute right-1.5 top-1/2 -translate-y-1/2 min-w-[36px] min-h-[36px] flex items-center justify-center text-slate-400"
-                >
-                  <X className="w-4 h-4" />
-                </button>
-              )}
-            </div>
-
-            <div className="sm:col-span-4 flex gap-2">
-              <input
-                type="date"
-                value={historyDate}
-                onChange={(e) => setHistoryDate(e.target.value)}
-                className="flex-1 min-h-[46px] px-3 rounded-xl bg-white border border-slate-300 text-sm focus:outline-none focus:ring-2 focus:ring-red-500"
-              />
-              {historyDate && (
-                <button
-                  type="button"
-                  onClick={() => setHistoryDate('')}
-                  className="min-h-[46px] px-3 rounded-xl bg-white border border-slate-300 text-xs font-semibold text-slate-600"
-                >
-                  Reset
-                </button>
-              )}
-            </div>
+          <div className="grid grid-cols-2 gap-1.5 p-1 bg-slate-200/70 rounded-xl">
+            <button
+              type="button"
+              onClick={() => setHistoryMode('receipts')}
+              className={`min-h-[40px] px-3 rounded-lg text-xs font-bold transition-colors ${
+                historyMode === 'receipts'
+                  ? 'bg-white text-red-600 shadow-xs'
+                  : 'text-slate-700 hover:text-slate-900'
+              }`}
+            >
+              Surat Penerimaan ({receipts.length})
+            </button>
+            <button
+              type="button"
+              onClick={() => setHistoryMode('mutations')}
+              className={`min-h-[40px] px-3 rounded-lg text-xs font-bold transition-colors ${
+                historyMode === 'mutations'
+                  ? 'bg-white text-red-600 shadow-xs'
+                  : 'text-slate-700 hover:text-slate-900'
+              }`}
+            >
+              Riwayat Mutasi Stok
+            </button>
           </div>
 
-          {filteredReceipts.length === 0 ? (
-            <div className="bg-white border border-slate-200 rounded-2xl p-8 text-center">
-              <p className="text-sm font-bold text-slate-800">
-                {receipts.length === 0
-                  ? 'Belum ada riwayat penerimaan barang'
-                  : 'Tidak ada data yang cocok'}
-              </p>
-              <p className="text-xs text-slate-500 mt-1">
-                {receipts.length === 0
-                  ? 'Gunakan tab "Buat Penerimaan" untuk mencatat barang masuk.'
-                  : 'Coba ubah kata kunci pencarian atau reset filter tanggal.'}
-              </p>
-            </div>
-          ) : (
-            <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
-              {filteredReceipts.map((r) => {
-                const isCancelled = r.status === 'cancelled';
-                return (
-                  <button
-                    key={r.id}
-                    type="button"
-                    onClick={() => setSelectedReceipt(r)}
-                    className={`w-full text-left bg-white border rounded-2xl p-4 space-y-2.5 transition-colors ${
-                      isCancelled
-                        ? 'border-red-200 bg-red-50/20 hover:border-red-300'
-                        : 'border-slate-200 hover:border-red-300'
-                    }`}
-                  >
-                    <div className="flex items-start justify-between gap-2">
-                      <div className="min-w-0">
-                        <p className="text-sm font-bold text-slate-900 truncate font-mono">
-                          {r.receiptNumber}
-                        </p>
-                        <p className="text-xs font-semibold text-slate-700 truncate mt-0.5">
-                          {r.supplierName}
-                        </p>
-                      </div>
-                      <span
-                        className={`text-xs font-bold shrink-0 ${
-                          isCancelled ? 'text-red-600' : 'text-emerald-700'
+          {historyMode === 'receipts' ? (
+            <>
+              {/* Search & Date Filter */}
+              <div className="grid grid-cols-1 sm:grid-cols-12 gap-2.5">
+                <div className="sm:col-span-8 relative">
+                  <Search className="w-4 h-4 text-slate-400 absolute left-3.5 top-1/2 -translate-y-1/2" />
+                  <input
+                    type="text"
+                    value={historySearch}
+                    onChange={(e) => setHistorySearch(e.target.value)}
+                    placeholder="Cari supplier atau nomor surat jalan..."
+                    className="w-full min-h-[46px] pl-10 pr-9 rounded-xl bg-white border border-slate-300 text-sm focus:outline-none focus:ring-2 focus:ring-red-500"
+                  />
+                  {historySearch && (
+                    <button
+                      type="button"
+                      onClick={() => setHistorySearch('')}
+                      aria-label="Hapus pencarian"
+                      className="absolute right-1.5 top-1/2 -translate-y-1/2 min-w-[36px] min-h-[36px] flex items-center justify-center text-slate-400"
+                    >
+                      <X className="w-4 h-4" />
+                    </button>
+                  )}
+                </div>
+
+                <div className="sm:col-span-4 flex gap-2">
+                  <input
+                    type="date"
+                    value={historyDate}
+                    onChange={(e) => setHistoryDate(e.target.value)}
+                    className="flex-1 min-h-[46px] px-3 rounded-xl bg-white border border-slate-300 text-sm focus:outline-none focus:ring-2 focus:ring-red-500"
+                  />
+                  {historyDate && (
+                    <button
+                      type="button"
+                      onClick={() => setHistoryDate('')}
+                      className="min-h-[46px] px-3 rounded-xl bg-white border border-slate-300 text-xs font-semibold text-slate-600"
+                    >
+                      Reset
+                    </button>
+                  )}
+                </div>
+              </div>
+
+              {filteredReceipts.length === 0 ? (
+                <div className="bg-white border border-slate-200 rounded-2xl p-8 text-center">
+                  <p className="text-sm font-bold text-slate-800">
+                    {receipts.length === 0
+                      ? 'Belum ada riwayat penerimaan barang'
+                      : 'Tidak ada data yang cocok'}
+                  </p>
+                  <p className="text-xs text-slate-500 mt-1">
+                    {receipts.length === 0
+                      ? 'Gunakan tab "Buat Penerimaan" untuk mencatat barang masuk.'
+                      : 'Coba ubah kata kunci pencarian atau reset filter tanggal.'}
+                  </p>
+                </div>
+              ) : (
+                <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
+                  {filteredReceipts.map((r) => {
+                    const isCancelled = r.status === 'cancelled';
+                    return (
+                      <button
+                        key={r.id}
+                        type="button"
+                        onClick={() => setSelectedReceipt(r)}
+                        className={`w-full text-left bg-white border rounded-2xl p-4 space-y-2.5 transition-colors ${
+                          isCancelled
+                            ? 'border-red-200 bg-red-50/20 hover:border-red-300'
+                            : 'border-slate-200 hover:border-red-300'
                         }`}
                       >
-                        {isCancelled ? 'Dibatalkan' : 'Diterima'}
-                      </span>
-                    </div>
+                        <div className="flex items-start justify-between gap-2">
+                          <div className="min-w-0">
+                            <p className="text-sm font-bold text-slate-900 truncate font-mono">
+                              {r.receiptNumber}
+                            </p>
+                            <p className="text-xs font-semibold text-slate-700 truncate mt-0.5">
+                              {r.supplierName}
+                            </p>
+                          </div>
+                          <span
+                            className={`text-xs font-bold shrink-0 ${
+                              isCancelled ? 'text-red-600' : 'text-emerald-700'
+                            }`}
+                          >
+                            {isCancelled ? 'Dibatalkan' : 'Diterima'}
+                          </span>
+                        </div>
 
-                    <div className="flex flex-wrap items-center justify-between gap-2 pt-2 border-t border-slate-100 text-xs">
-                      <div className="text-slate-500 tabular-nums">
-                        {formatDateId(r.receiptDate)} · {formatNumber(r.itemCount)} item (
-                        {formatNumber(r.totalQty)} unit)
-                      </div>
-                      <p className="font-extrabold text-red-600 font-mono tabular-nums">
-                        {formatRupiah(r.totalAmount)}
-                      </p>
-                    </div>
+                        {r.itemsSummary && (
+                          <p className="text-xs text-slate-700 bg-slate-50 border border-slate-100 rounded-xl px-2.5 py-1.5 leading-snug line-clamp-2">
+                            {r.itemsSummary}
+                          </p>
+                        )}
 
-                    <div className="flex items-center justify-between text-[11px] text-slate-500">
-                      <span className="truncate">Oleh: {r.createdByName}</span>
-                      {r.attachmentCount > 0 && (
-                        <span className="inline-flex items-center gap-1 font-semibold text-slate-600 shrink-0">
-                          <Paperclip className="w-3 h-3 text-red-600" />
-                          {r.attachmentCount} dokumen
+                        <div className="flex flex-wrap items-center justify-between gap-2 pt-2 border-t border-slate-100 text-xs">
+                          <div className="text-slate-500 tabular-nums">
+                            {formatDateId(r.receiptDate)} · {formatNumber(r.itemCount)} item (
+                            {formatNumber(r.totalQty)} pcs)
+                          </div>
+                          <p className="font-extrabold text-red-600 font-mono tabular-nums">
+                            {formatRupiah(r.totalAmount)}
+                          </p>
+                        </div>
+
+                        <div className="flex items-center justify-between text-[11px] text-slate-500">
+                          <span className="truncate">Oleh: {r.createdByName}</span>
+                          {r.attachmentCount > 0 && (
+                            <span className="inline-flex items-center gap-1 font-semibold text-slate-600 shrink-0">
+                              <Paperclip className="w-3 h-3 text-red-600" />
+                              {r.attachmentCount} dokumen
+                            </span>
+                          )}
+                        </div>
+                      </button>
+                    );
+                  })}
+                </div>
+              )}
+            </>
+          ) : (
+            <div className="bg-white border border-slate-200 rounded-2xl overflow-hidden">
+              <div className="px-4 py-3 border-b border-slate-200">
+                <h3 className="text-sm font-bold text-slate-900">Riwayat Mutasi Stok Terbaru</h3>
+                <p className="text-xs text-slate-500">
+                  Menampilkan barang masuk (beserta rincian karton), pembatalan, dan penjualan
+                </p>
+              </div>
+              {mutations.length === 0 ? (
+                <div className="p-8 text-center text-xs text-slate-500">
+                  Belum ada catatan mutasi stok.
+                </div>
+              ) : (
+                <div className="divide-y divide-slate-100">
+                  {mutations.map((m) => {
+                    const isIn = m.qtyChange >= 0;
+                    return (
+                      <div
+                        key={m.id}
+                        className="px-4 py-3 flex items-start justify-between gap-3"
+                      >
+                        <div className="flex items-start gap-2.5 min-w-0">
+                          <div
+                            className={`w-8 h-8 rounded-lg flex items-center justify-center shrink-0 mt-0.5 ${
+                              isIn
+                                ? 'bg-emerald-50 text-emerald-700'
+                                : 'bg-red-50 text-red-600'
+                            }`}
+                          >
+                            {isIn ? (
+                              <ArrowDownLeft className="w-4 h-4" />
+                            ) : (
+                              <ArrowUpRight className="w-4 h-4" />
+                            )}
+                          </div>
+                          <div className="min-w-0 space-y-0.5">
+                            <p className="text-sm font-bold text-slate-900 truncate">
+                              {m.productName}
+                            </p>
+                            <p className="text-xs text-slate-700 leading-snug">
+                              {m.note
+                                ? m.note
+                                : `${isIn ? 'Masuk' : 'Keluar'} ${formatNumber(m.qtyAbs)} ${m.unit} (${m.supplierName})`}
+                            </p>
+                            <p className="text-[11px] text-slate-500 tabular-nums">
+                              Stok: {formatNumber(m.stockBefore)} &rarr; {formatNumber(m.stockAfter)}{' '}
+                              · {m.createdByName}
+                              {m.createdAt ? ` · ${formatDateTime(m.createdAt)}` : ''}
+                            </p>
+                          </div>
+                        </div>
+                        <span
+                          className={`text-sm font-extrabold font-mono tabular-nums shrink-0 ${
+                            isIn ? 'text-emerald-700' : 'text-red-600'
+                          }`}
+                        >
+                          {isIn ? `+${formatNumber(m.qtyAbs)}` : `-${formatNumber(m.qtyAbs)}`}
                         </span>
-                      )}
-                    </div>
-                  </button>
-                );
-              })}
+                      </div>
+                    );
+                  })}
+                </div>
+              )}
             </div>
           )}
         </div>

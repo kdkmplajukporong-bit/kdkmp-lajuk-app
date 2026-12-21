@@ -155,7 +155,7 @@ service cloud.firestore {
         ])
         && data.keys().hasOnly([
           'receiptDate', 'supplierName', 'receiptNumber', 'note',
-          'itemCount', 'totalQty', 'totalAmount', 'attachmentCount',
+          'itemCount', 'totalQty', 'totalAmount', 'attachmentCount', 'itemsSummary',
           'status', 'createdByName', 'cancelledByName', 'cancelReason', 'cancelledAt',
           'storeId', 'ownerId', 'createdAt', 'updatedAt'
         ])
@@ -163,6 +163,7 @@ service cloud.firestore {
         && data.supplierName is string && data.supplierName.size() >= 1 && data.supplierName.size() <= 150
         && data.receiptNumber is string && data.receiptNumber.size() >= 1 && data.receiptNumber.size() <= 100
         && data.note is string && data.note.size() <= 500
+        && (!('itemsSummary' in data) || (data.itemsSummary is string && data.itemsSummary.size() <= 500))
         && data.itemCount is int && data.itemCount >= 1 && data.itemCount <= 200
         && data.totalQty is int && data.totalQty >= 1 && data.totalQty <= 10000000
         && data.totalAmount is number && data.totalAmount >= 0 && data.totalAmount <= 100000000000
@@ -187,7 +188,9 @@ service cloud.firestore {
         && data.keys().hasOnly([
           'receiptId', 'productId', 'productName', 'barcode', 'category',
           'unit', 'qty', 'hargaBeli', 'subtotal', 'stockBefore', 'stockAfter',
-          'isNewProduct', 'storeId', 'ownerId', 'createdAt', 'updatedAt'
+          'isNewProduct', 'cartonCount', 'pcsPerCarton', 'loosePcs', 'totalPcs',
+          'priceInputMode', 'hargaPerKarton', 'hargaPerPcs',
+          'storeId', 'ownerId', 'createdAt', 'updatedAt'
         ])
         && isValidId(data.receiptId) && data.receiptId == receiptId
         && isValidId(data.productId)
@@ -201,6 +204,13 @@ service cloud.firestore {
         && data.stockBefore is int && data.stockBefore >= 0 && data.stockBefore <= 10000000
         && data.stockAfter is int && data.stockAfter >= 0 && data.stockAfter <= 10000000
         && data.isNewProduct is bool
+        && (!('cartonCount' in data) || (data.cartonCount is int && data.cartonCount >= 0 && data.cartonCount <= 1000000))
+        && (!('pcsPerCarton' in data) || (data.pcsPerCarton is int && data.pcsPerCarton >= 0 && data.pcsPerCarton <= 100000))
+        && (!('loosePcs' in data) || (data.loosePcs is int && data.loosePcs >= 0 && data.loosePcs <= 10000000))
+        && (!('totalPcs' in data) || (data.totalPcs is int && data.totalPcs >= 1 && data.totalPcs <= 10000000))
+        && (!('priceInputMode' in data) || data.priceInputMode in ['carton', 'pcs'])
+        && (!('hargaPerKarton' in data) || (data.hargaPerKarton is number && data.hargaPerKarton >= 0 && data.hargaPerKarton <= 10000000000))
+        && (!('hargaPerPcs' in data) || (data.hargaPerPcs is number && data.hargaPerPcs >= 0 && data.hargaPerPcs <= 1000000000))
         && data.storeId is string && data.storeId == 'kdkmp-glagaharum'
         && isValidId(data.ownerId)
         && data.createdAt is timestamp
@@ -474,6 +484,9 @@ service cloud.firestore {
           ]) ||
           incoming().diff(existing()).affectedKeys().hasOnly([
             'stokGudang', 'hargaBeli', 'updatedAt'
+          ]) ||
+          incoming().diff(existing()).affectedKeys().hasOnly([
+            'stokGudang', 'hargaBeli', 'isiPerKarton', 'updatedAt'
           ])
         );
       allow delete: if isVerifiedUser()
