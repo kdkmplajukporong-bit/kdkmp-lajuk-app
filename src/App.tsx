@@ -26,6 +26,7 @@ import { DashboardView } from './components/DashboardView';
 import { ErrorBoundary } from './components/ErrorBoundary';
 import { EmailVerificationView, LoginView } from './components/LoginView';
 import { GoodsReceiptView } from './components/GoodsReceiptView';
+import { MonthlySalesExportView } from './components/MonthlySalesExportView';
 import { ProductFormModal } from './components/ProductFormModal';
 import { ProductsView } from './components/ProductsView';
 import { PWAInstallButton } from './components/PWAInstallButton';
@@ -720,6 +721,16 @@ function AppContent() {
                     canExport={canExport}
                     sales={sales}
                     cashClosings={cashClosings}
+                    onNotify={notify}
+                  />
+                )}
+
+                {activeTab === 'rekap_excel' && (
+                  <MonthlySalesExportView
+                    sales={sales}
+                    products={products}
+                    canExport={canExport}
+                    onBack={() => setActiveTab('dashboard')}
                     onNotify={notify}
                   />
                 )}
