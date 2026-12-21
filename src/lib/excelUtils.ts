@@ -25,7 +25,7 @@ export function exportStockOpnameExcel(products: Product[]): void {
   );
 
   const sheetData: Array<Array<string | number | null>> = [
-    ['STOK OPNAME - KDKMP Glagaharum'],
+    ['STOK OPNAME - KDKMP LAJUK'],
     [`Tanggal cetak: ${todayStr}`],
     ['Isi kolom "Stok Fisik" hasil hitung di rak/gudang; kolom "Selisih" terisi otomatis.'],
     [
@@ -110,9 +110,9 @@ export function exportStockOpnameExcel(products: Product[]): void {
   ];
 
   const workbook = XLSX.utils.book_new();
-  XLSX.utils.book_append_sheet(workbook, worksheet, 'KDKMP Glagaharum');
+  XLSX.utils.book_append_sheet(workbook, worksheet, 'KDKMP LAJUK');
 
-  const filename = `stok-opname-kdkmp-glagaharum-${todayStr}.xlsx`;
+  const filename = `stok-opname-kdkmp-lajuk-${todayStr}.xlsx`;
 
   try {
     const wbOut = XLSX.write(workbook, { bookType: 'xlsx', type: 'array' });
