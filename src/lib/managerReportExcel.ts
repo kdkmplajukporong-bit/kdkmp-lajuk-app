@@ -104,7 +104,7 @@ export interface ReceiptDetailBundle {
 
 export function buildManagerReportFilename(month: number, year: number): string {
   const monthName = MONTH_NAMES_ID[Math.max(0, Math.min(11, month - 1))] || 'Bulan';
-  return `Laporan-Manager-KDKMP-Glagaharum-${monthName}-${year}.xlsx`;
+  return `Laporan-Manager-KDKMP-Lajuk-${monthName}-${year}.xlsx`;
 }
 
 function getTimeFromTimestamp(ts?: { toDate: () => Date } | null): string {
@@ -566,7 +566,7 @@ export async function buildManagerReportWorkbook(
   logoPngBuffer?: ArrayBuffer | null
 ): Promise<ExcelJS.Workbook> {
   const workbook = new ExcelJS.Workbook();
-  workbook.creator = 'KDKMP GLAGAHARUM';
+  workbook.creator = 'KDKMP LAJUK';
   workbook.created = new Date();
 
   // ================= SHEET 1: RINGKASAN MANAGER =================
@@ -601,7 +601,7 @@ export async function buildManagerReportWorkbook(
 
   wsSummary.mergeCells('B1:D1');
   const orgCell = wsSummary.getCell('B1');
-  orgCell.value = 'KOPERASI DESA MERAH PUTIH GLAGAHARUM';
+  orgCell.value = 'KOPERASI DESA MERAH PUTIH LAJUK';
   orgCell.font = { name: 'Calibri', size: 14, bold: true, color: { argb: KDKMP_RED } };
   orgCell.alignment = { vertical: 'bottom', horizontal: 'left' };
 
