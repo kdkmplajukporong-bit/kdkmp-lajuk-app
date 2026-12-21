@@ -23,11 +23,12 @@ import {
   isBackdatedSale,
 } from '../lib/formatters';
 import { RecordSaleOptions } from '../services/storeService';
-import { Product, Sale, StockSource } from '../types';
+import { CashClosing, Product, Sale, StockSource } from '../types';
 
 interface SalesViewProps {
   products: Product[];
   sales: Sale[];
+  cashClosings?: CashClosing[];
   isAdmin: boolean;
   onRecordSale: (
     product: Product,
@@ -46,6 +47,7 @@ type HistoryFilterMode = 'today' | 'yesterday' | 'range' | 'all';
 export const SalesView: React.FC<SalesViewProps> = ({
   products,
   sales,
+  cashClosings = [],
   isAdmin,
   onRecordSale,
   onDeleteSale,
@@ -82,6 +84,14 @@ export const SalesView: React.FC<SalesViewProps> = ({
 
   const isBackdatedForm = saleDate < todayStr;
   const isFutureDate = saleDate > todayStr;
+
+  const closedDateMatch = useMemo(() => {
+    return (
+      cashClosings.find(
+        (c) => c.status === 'active' && c.closingDate === saleDate
+      ) || null
+    );
+  }, [cashClosings, saleDate]);
 
   const matchingProducts = useMemo(() => {
     const q = search.trim().toLowerCase();
@@ -387,6 +397,23 @@ export const SalesView: React.FC<SalesViewProps> = ({
               <p className="text-xs font-semibold text-red-600">
                 Tidak boleh memilih tanggal masa depan / besok.
               </p>
+            )}
+
+            {closedDateMatch && (
+              <div
+                role="alert"
+                className="flex items-start gap-2 rounded-xl bg-red-50 border border-red-300 px-3 py-2.5 text-red-900"
+              >
+                <AlertTriangle className="w-4 h-4 text-red-600 shrink-0 mt-0.5" />
+                <div className="text-xs leading-relaxed">
+                  <strong>Peringatan Tutup Kas:</strong> Kas tanggal{' '}
+                  <strong>{formatDateShortId(saleDate)}</strong> ({closedDateMatch.shift}) sudah
+                  ditutup oleh <strong>{closedDateMatch.cashierName}</strong>.{' '}
+                  {isAdmin
+                    ? 'Sebagai admin, pastikan tutup kas tanggal ini disesuaikan atau dibatalkan dulu jika perlu.'
+                    : 'Harap lapor ke admin karena transaksi ini masuk ke tanggal kas yang sudah terkunci.'}
+                </div>
+              </div>
             )}
           </div>
 

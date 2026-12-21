@@ -284,6 +284,87 @@ service cloud.firestore {
         && data.updatedAt is timestamp;
     }
 
+    function isValidCashClosing(data) {
+      return data.keys().hasAll([
+          'closingDate', 'inputDate', 'isBackdated', 'shift', 'cashierName',
+          'guardName', 'openingCash', 'totalOmzet', 'totalTunai', 'totalQris',
+          'totalTransfer', 'totalPiutang', 'transactionCount', 'totalExpense',
+          'expenseCount', 'expectedCash', 'actualCash', 'difference', 'diffStatus',
+          'attachmentCount', 'note', 'status', 'createdByName', 'storeId',
+          'ownerId', 'createdAt', 'updatedAt'
+        ])
+        && data.keys().hasOnly([
+          'closingDate', 'inputDate', 'isBackdated', 'shift', 'cashierName',
+          'guardName', 'openingCash', 'totalOmzet', 'totalTunai', 'totalQris',
+          'totalTransfer', 'totalPiutang', 'transactionCount', 'totalExpense',
+          'expenseCount', 'expectedCash', 'actualCash', 'difference', 'diffStatus',
+          'attachmentCount', 'note', 'status', 'createdByName',
+          'cancelledByName', 'cancelReason', 'cancelledAt',
+          'storeId', 'ownerId', 'createdAt', 'updatedAt'
+        ])
+        && data.closingDate is string && data.closingDate.size() == 10 && data.closingDate.matches('^\\d{4}-\\d{2}-\\d{2}$')
+        && data.inputDate is string && data.inputDate.size() == 10 && data.inputDate.matches('^\\d{4}-\\d{2}-\\d{2}$')
+        && data.isBackdated is bool
+        && data.shift in ['Pagi', 'Siang', 'Malam', 'Full Day']
+        && data.cashierName is string && data.cashierName.size() >= 1 && data.cashierName.size() <= 100
+        && data.guardName is string && data.guardName.size() <= 100
+        && data.openingCash is number && data.openingCash >= 0 && data.openingCash <= 10000000000
+        && data.totalOmzet is number && data.totalOmzet >= 0 && data.totalOmzet <= 100000000000
+        && data.totalTunai is number && data.totalTunai >= 0 && data.totalTunai <= 100000000000
+        && data.totalQris is number && data.totalQris >= 0 && data.totalQris <= 100000000000
+        && data.totalTransfer is number && data.totalTransfer >= 0 && data.totalTransfer <= 100000000000
+        && data.totalPiutang is number && data.totalPiutang >= 0 && data.totalPiutang <= 100000000000
+        && data.transactionCount is int && data.transactionCount >= 0 && data.transactionCount <= 1000000
+        && data.totalExpense is number && data.totalExpense >= 0 && data.totalExpense <= 100000000000
+        && data.expenseCount is int && data.expenseCount >= 0 && data.expenseCount <= 200
+        && data.expectedCash is number && data.expectedCash >= -100000000000 && data.expectedCash <= 100000000000
+        && data.actualCash is number && data.actualCash >= 0 && data.actualCash <= 100000000000
+        && data.difference is number && data.difference >= -100000000000 && data.difference <= 100000000000
+        && data.diffStatus in ['pas', 'kurang', 'lebih']
+        && data.attachmentCount is int && data.attachmentCount >= 1 && data.attachmentCount <= 5
+        && data.note is string && data.note.size() <= 500
+        && data.status in ['active', 'cancelled']
+        && data.createdByName is string && data.createdByName.size() >= 1 && data.createdByName.size() <= 100
+        && (!('cancelledByName' in data) || (data.cancelledByName is string && data.cancelledByName.size() >= 1 && data.cancelledByName.size() <= 100))
+        && (!('cancelReason' in data) || (data.cancelReason is string && data.cancelReason.size() <= 250))
+        && (!('cancelledAt' in data) || data.cancelledAt is timestamp)
+        && data.storeId is string && data.storeId == 'kdkmp-glagaharum'
+        && isValidId(data.ownerId)
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidCashClosingExpense(data, closingId) {
+      return data.keys().hasAll(['closingId', 'description', 'amount', 'storeId', 'ownerId', 'createdAt'])
+        && data.keys().hasOnly(['closingId', 'description', 'amount', 'storeId', 'ownerId', 'createdAt'])
+        && isValidId(data.closingId) && data.closingId == closingId
+        && data.description is string && data.description.size() >= 1 && data.description.size() <= 150
+        && data.amount is number && data.amount >= 0 && data.amount <= 10000000000
+        && data.storeId is string && data.storeId == 'kdkmp-glagaharum'
+        && isValidId(data.ownerId)
+        && data.createdAt is timestamp;
+    }
+
+    function isValidCashClosingAttachment(data, closingId) {
+      return data.keys().hasAll([
+          'closingId', 'name', 'mimeType', 'size', 'chunkCount',
+          'storeId', 'ownerId', 'createdAt', 'updatedAt'
+        ])
+        && data.keys().hasOnly([
+          'closingId', 'name', 'mimeType', 'size', 'chunkCount',
+          'storeId', 'ownerId', 'createdAt', 'updatedAt'
+        ])
+        && isValidId(data.closingId) && data.closingId == closingId
+        && data.name is string && data.name.size() >= 1 && data.name.size() <= 180
+        && data.mimeType is string && data.mimeType.size() >= 1 && data.mimeType.size() <= 100
+        && data.size is int && data.size >= 1 && data.size <= 5000000
+        && data.chunkCount is int && data.chunkCount >= 1 && data.chunkCount <= 12
+        && data.storeId is string && data.storeId == 'kdkmp-glagaharum'
+        && isValidId(data.ownerId)
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
     // === Collection Rules ===
 
     // Private User Profiles (PII Isolated)
@@ -527,6 +608,81 @@ service cloud.firestore {
         && isValidUserMeta(incoming())
         && incoming().updatedAt == request.time
         && incoming().diff(existing()).affectedKeys().hasOnly(['seededCategories', 'updatedAt']);
+    }
+
+    // Daily Cash Closings (Tutup Kas Harian)
+    match /cashClosings/{closingId} {
+      allow get: if isVerifiedUser() && isValidId(closingId)
+        && (existing().ownerId == request.auth.uid || isStoreAuthorized());
+      allow list: if isVerifiedUser()
+        && (resource.data.ownerId == request.auth.uid || (isStoreAuthorized() && resource.data.storeId == 'kdkmp-glagaharum'));
+      allow create: if isVerifiedUser()
+        && isValidId(closingId)
+        && isValidCashClosing(incoming())
+        && incoming().status == 'active'
+        && incoming().ownerId == request.auth.uid
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time;
+      allow update: if isAdmin()
+        && isValidId(closingId)
+        && isValidCashClosing(incoming())
+        && existing().status == 'active'
+        && incoming().status == 'cancelled'
+        && incoming().ownerId == existing().ownerId
+        && incoming().storeId == existing().storeId
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time
+        && incoming().cancelledAt == request.time
+        && incoming().diff(existing()).affectedKeys().hasOnly([
+          'status', 'cancelledByName', 'cancelReason', 'cancelledAt', 'updatedAt'
+        ]);
+      allow delete: if false;
+
+      // Itemized Expenses Subcollection
+      match /expenses/{expenseId} {
+        allow get: if isVerifiedUser() && isValidId(closingId) && isValidId(expenseId)
+          && (existing().ownerId == request.auth.uid || isStoreAuthorized());
+        allow list: if isVerifiedUser() && isValidId(closingId)
+          && (resource.data.ownerId == request.auth.uid || (isStoreAuthorized() && resource.data.storeId == 'kdkmp-glagaharum'));
+        allow create: if isVerifiedUser()
+          && isValidId(closingId) && isValidId(expenseId)
+          && isValidCashClosingExpense(incoming(), closingId)
+          && incoming().ownerId == request.auth.uid
+          && incoming().createdAt == request.time
+          && existsAfter(/databases/$(database)/documents/cashClosings/$(closingId));
+        allow update, delete: if false;
+      }
+
+      // Receipt Photos Metadata Subcollection
+      match /attachments/{attachmentId} {
+        allow get: if isVerifiedUser() && isValidId(closingId) && isValidId(attachmentId)
+          && (existing().ownerId == request.auth.uid || isStoreAuthorized());
+        allow list: if isVerifiedUser() && isValidId(closingId)
+          && (resource.data.ownerId == request.auth.uid || (isStoreAuthorized() && resource.data.storeId == 'kdkmp-glagaharum'));
+        allow create: if isVerifiedUser()
+          && isValidId(closingId) && isValidId(attachmentId)
+          && isValidCashClosingAttachment(incoming(), closingId)
+          && incoming().ownerId == request.auth.uid
+          && incoming().createdAt == request.time
+          && incoming().updatedAt == request.time
+          && exists(/databases/$(database)/documents/cashClosings/$(closingId));
+        allow update, delete: if false;
+
+        // Receipt Photo Base64 Chunks Subcollection
+        match /chunks/{chunkId} {
+          allow get: if isVerifiedUser() && isValidId(closingId) && isValidId(attachmentId) && isValidId(chunkId)
+            && (existing().ownerId == request.auth.uid || isStoreAuthorized());
+          allow list: if isVerifiedUser() && isValidId(closingId) && isValidId(attachmentId)
+            && (resource.data.ownerId == request.auth.uid || (isStoreAuthorized() && resource.data.storeId == 'kdkmp-glagaharum'));
+          allow create: if isVerifiedUser()
+            && isValidId(closingId) && isValidId(attachmentId) && isValidId(chunkId)
+            && isValidAttachmentChunk(incoming())
+            && incoming().ownerId == request.auth.uid
+            && incoming().createdAt == request.time
+            && existsAfter(/databases/$(database)/documents/cashClosings/$(closingId)/attachments/$(attachmentId));
+          allow update, delete: if false;
+        }
+      }
     }
   }
 }

@@ -10,11 +10,13 @@ import {
   ShoppingBag,
   Store,
   UserCircle2,
+  Wallet,
   XCircle,
 } from 'lucide-react';
 import { AccountModal } from './components/AccountModal';
 import { BarcodePrintModal } from './components/BarcodePrintModal';
 import { BarcodeScannerModal } from './components/BarcodeScannerModal';
+import { CashClosingView } from './components/CashClosingView';
 import { CategoriesView } from './components/CategoriesView';
 import { DashboardView } from './components/DashboardView';
 import { ErrorBoundary } from './components/ErrorBoundary';
@@ -45,8 +47,9 @@ import {
   updateCategory,
   updateProduct,
 } from './services/storeService';
+import { subscribeCashClosings } from './services/cashClosingService';
 import { subscribeGoodsReceipts } from './services/goodsReceiptService';
-import { ADMIN_EMAIL, Category, GoodsReceipt, Product, Sale, StockSource, TabId, ToastMessage } from './types';
+import { ADMIN_EMAIL, CashClosing, Category, GoodsReceipt, Product, Sale, StockSource, TabId, ToastMessage } from './types';
 
 function AppContent() {
   const [authReady, setAuthReady] = useState(false);
@@ -60,6 +63,7 @@ function AppContent() {
   const [categories, setCategories] = useState<Category[]>([]);
   const [sales, setSales] = useState<Sale[]>([]);
   const [receipts, setReceipts] = useState<GoodsReceipt[]>([]);
+  const [cashClosings, setCashClosings] = useState<CashClosing[]>([]);
   const [dataLoading, setDataLoading] = useState(false);
   const [asyncError, setAsyncError] = useState<Error | null>(null);
 
@@ -117,6 +121,7 @@ function AppContent() {
       setCategories([]);
       setSales([]);
       setReceipts([]);
+      setCashClosings([]);
       setIsStoreAuthorized(false);
       return;
     }
@@ -126,6 +131,7 @@ function AppContent() {
     let unsubProds: (() => void) | undefined;
     let unsubSales: (() => void) | undefined;
     let unsubReceipts: (() => void) | undefined;
+    let unsubCashClosings: (() => void) | undefined;
 
     const init = async () => {
       setDataLoading(true);
@@ -162,6 +168,12 @@ function AppContent() {
           (items) => setReceipts(items),
           (err) => setAsyncError(err)
         );
+        unsubCashClosings = subscribeCashClosings(
+          user,
+          authorized,
+          (items) => setCashClosings(items),
+          (err) => setAsyncError(err)
+        );
       } catch (err) {
         if (!cancelled && err instanceof Error) {
           setAsyncError(err);
@@ -177,6 +189,7 @@ function AppContent() {
       unsubProds?.();
       unsubSales?.();
       unsubReceipts?.();
+      unsubCashClosings?.();
     };
   }, [authReady, user, verificationTick]);
 
@@ -378,6 +391,7 @@ function AppContent() {
                   <SalesView
                     products={products}
                     sales={sales}
+                    cashClosings={cashClosings}
                     isAdmin={user.email === ADMIN_EMAIL && user.emailVerified}
                     onRecordSale={handleRecordSale}
                     onDeleteSale={handleDeleteSale}
@@ -396,6 +410,16 @@ function AppContent() {
                     onNotify={notify}
                   />
                 )}
+
+                {activeTab === 'tutup_kas' && (
+                  <CashClosingView
+                    user={user}
+                    isStoreAuthorized={isStoreAuthorized}
+                    sales={sales}
+                    cashClosings={cashClosings}
+                    onNotify={notify}
+                  />
+                )}
               </>
             )}
           </main>
@@ -405,7 +429,7 @@ function AppContent() {
             aria-label="Navigasi utama"
             className="fixed bottom-0 left-0 right-0 z-40 bg-white/95 backdrop-blur-md border-t border-slate-200 pb-safe no-print"
           >
-            <div className="max-w-5xl mx-auto grid grid-cols-5 h-[60px]">
+            <div className="max-w-5xl mx-auto grid grid-cols-6 h-[62px]">
               {(
                 [
                   { id: 'dashboard', label: 'Dashboard', icon: LayoutDashboard },
@@ -413,6 +437,7 @@ function AppContent() {
                   { id: 'kategori', label: 'Kategori', icon: Layers },
                   { id: 'penjualan', label: 'Penjualan', icon: ShoppingBag },
                   { id: 'penerimaan', label: 'Penerimaan', icon: ClipboardCheck },
+                  { id: 'tutup_kas', label: 'Tutup Kas', icon: Wallet },
                 ] as const
               ).map((tab) => {
                 const Icon = tab.icon;
@@ -422,16 +447,16 @@ function AppContent() {
                     key={tab.id}
                     type="button"
                     onClick={() => setActiveTab(tab.id)}
-                    className={`relative flex flex-col items-center justify-center min-h-[44px] transition-colors ${
+                    className={`relative flex flex-col items-center justify-center min-h-[44px] px-0.5 transition-colors ${
                       active ? 'text-red-600' : 'text-slate-500 hover:text-slate-900'
                     }`}
                   >
                     {active && (
-                      <span className="absolute top-0 w-8 h-0.5 bg-red-600 rounded-b-full" />
+                      <span className="absolute top-0 w-7 h-0.5 bg-red-600 rounded-b-full" />
                     )}
-                    <Icon className="w-5 h-5" strokeWidth={active ? 2.4 : 1.9} />
+                    <Icon className="w-[19px] h-[19px]" strokeWidth={active ? 2.4 : 1.9} />
                     <span
-                      className={`text-[11px] mt-0.5 tracking-tight whitespace-nowrap ${
+                      className={`text-[10px] sm:text-[11px] mt-0.5 tracking-tight whitespace-nowrap ${
                         active ? 'font-bold' : 'font-medium'
                       }`}
                     >

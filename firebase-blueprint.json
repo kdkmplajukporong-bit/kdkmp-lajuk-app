@@ -477,6 +477,95 @@
         }
       },
       "required": ["seededCategories", "updatedAt"]
+    },
+    "CashClosing": {
+      "title": "CashClosing",
+      "description": "Daily cash register closing record with automatic sales reconciliation and audit timestamps",
+      "type": "object",
+      "properties": {
+        "closingDate": { "type": "string", "minLength": 10, "maxLength": 10, "pattern": "^\\d{4}-\\d{2}-\\d{2}$" },
+        "inputDate": { "type": "string", "minLength": 10, "maxLength": 10, "pattern": "^\\d{4}-\\d{2}-\\d{2}$" },
+        "isBackdated": { "type": "boolean" },
+        "shift": { "type": "string", "enum": ["Pagi", "Siang", "Malam", "Full Day"] },
+        "cashierName": { "type": "string", "minLength": 1, "maxLength": 100 },
+        "guardName": { "type": "string", "maxLength": 100 },
+        "openingCash": { "type": "number" },
+        "totalOmzet": { "type": "number" },
+        "totalTunai": { "type": "number" },
+        "totalQris": { "type": "number" },
+        "totalTransfer": { "type": "number" },
+        "totalPiutang": { "type": "number" },
+        "transactionCount": { "type": "integer" },
+        "totalExpense": { "type": "number" },
+        "expenseCount": { "type": "integer" },
+        "expectedCash": { "type": "number" },
+        "actualCash": { "type": "number" },
+        "difference": { "type": "number" },
+        "diffStatus": { "type": "string", "enum": ["pas", "kurang", "lebih"] },
+        "attachmentCount": { "type": "integer" },
+        "note": { "type": "string", "maxLength": 500 },
+        "status": { "type": "string", "enum": ["active", "cancelled"] },
+        "createdByName": { "type": "string", "minLength": 1, "maxLength": 100 },
+        "cancelledByName": { "type": "string", "maxLength": 100 },
+        "cancelReason": { "type": "string", "maxLength": 250 },
+        "cancelledAt": { "type": "string", "format": "date-time" },
+        "storeId": { "type": "string", "maxLength": 64, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "ownerId": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": [
+        "closingDate", "inputDate", "isBackdated", "shift", "cashierName",
+        "guardName", "openingCash", "totalOmzet", "totalTunai", "totalQris",
+        "totalTransfer", "totalPiutang", "transactionCount", "totalExpense",
+        "expenseCount", "expectedCash", "actualCash", "difference", "diffStatus",
+        "attachmentCount", "note", "status", "createdByName", "storeId",
+        "ownerId", "createdAt", "updatedAt"
+      ]
+    },
+    "CashClosingExpense": {
+      "title": "CashClosingExpense",
+      "description": "Single cash expense item belonging to a daily cash closing",
+      "type": "object",
+      "properties": {
+        "closingId": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "description": { "type": "string", "minLength": 1, "maxLength": 150 },
+        "amount": { "type": "number" },
+        "storeId": { "type": "string", "maxLength": 64, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "ownerId": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["closingId", "description", "amount", "storeId", "ownerId", "createdAt"]
+    },
+    "CashClosingAttachment": {
+      "title": "CashClosingAttachment",
+      "description": "Metadata for an uploaded cash closing receipt photo",
+      "type": "object",
+      "properties": {
+        "closingId": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "name": { "type": "string", "minLength": 1, "maxLength": 180 },
+        "mimeType": { "type": "string", "minLength": 1, "maxLength": 100 },
+        "size": { "type": "integer" },
+        "chunkCount": { "type": "integer" },
+        "storeId": { "type": "string", "maxLength": 64, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "ownerId": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["closingId", "name", "mimeType", "size", "chunkCount", "storeId", "ownerId", "createdAt", "updatedAt"]
+    },
+    "CashClosingAttachmentChunk": {
+      "title": "CashClosingAttachmentChunk",
+      "description": "Chunked base64 payload for a cash closing receipt photo",
+      "type": "object",
+      "properties": {
+        "index": { "type": "integer" },
+        "data": { "type": "string", "minLength": 1, "maxLength": 750000 },
+        "storeId": { "type": "string", "maxLength": 64, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "ownerId": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["index", "data", "storeId", "ownerId", "createdAt"]
     }
   },
   "firestore": {
@@ -523,6 +612,22 @@
     "/userMeta/{userId}": {
       "schema": { "$ref": "#/entities/UserMeta" },
       "description": "Per-user initialization sentinel for default categories"
+    },
+    "/cashClosings/{closingId}": {
+      "schema": { "$ref": "#/entities/CashClosing" },
+      "description": "Daily cash register closing headers"
+    },
+    "/cashClosings/{closingId}/expenses/{expenseId}": {
+      "schema": { "$ref": "#/entities/CashClosingExpense" },
+      "description": "Itemized cash expenses for a daily closing"
+    },
+    "/cashClosings/{closingId}/attachments/{attachmentId}": {
+      "schema": { "$ref": "#/entities/CashClosingAttachment" },
+      "description": "Metadata for uploaded cash closing receipt photos"
+    },
+    "/cashClosings/{closingId}/attachments/{attachmentId}/chunks/{chunkId}": {
+      "schema": { "$ref": "#/entities/CashClosingAttachmentChunk" },
+      "description": "Chunked base64 payloads for cash closing receipt photos"
     }
   }
 }

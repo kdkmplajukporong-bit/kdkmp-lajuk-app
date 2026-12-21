@@ -1,6 +1,6 @@
 import { Timestamp } from 'firebase/firestore';
 
-export type TabId = 'dashboard' | 'barang' | 'kategori' | 'penjualan' | 'penerimaan';
+export type TabId = 'dashboard' | 'barang' | 'kategori' | 'penjualan' | 'penerimaan' | 'tutup_kas';
 
 export const STORE_ID = 'kdkmp-glagaharum';
 export const ADMIN_EMAIL = 'pradanaical@gmail.com';
@@ -176,6 +176,69 @@ export interface StockMutation {
   isBackdated?: boolean;
   stockShortfall?: number;
   note?: string;
+  storeId: string;
+  ownerId: string;
+  createdAt?: Timestamp;
+  updatedAt?: Timestamp;
+}
+
+export type CashClosingShift = 'Pagi' | 'Siang' | 'Malam' | 'Full Day';
+export const CASH_CLOSING_SHIFTS: CashClosingShift[] = ['Pagi', 'Siang', 'Malam', 'Full Day'];
+
+export type CashClosingDiffStatus = 'pas' | 'kurang' | 'lebih';
+export type CashClosingStatus = 'active' | 'cancelled';
+
+export interface CashClosing {
+  id: string;
+  closingDate: string; // YYYY-MM-DD (tanggal kas)
+  inputDate: string; // YYYY-MM-DD (tanggal input asli)
+  isBackdated: boolean;
+  shift: CashClosingShift;
+  cashierName: string;
+  guardName: string;
+  openingCash: number;
+  totalOmzet: number;
+  totalTunai: number;
+  totalQris: number;
+  totalTransfer: number;
+  totalPiutang: number;
+  transactionCount: number;
+  totalExpense: number;
+  expenseCount: number;
+  expectedCash: number;
+  actualCash: number;
+  difference: number;
+  diffStatus: CashClosingDiffStatus;
+  attachmentCount: number;
+  note: string;
+  status: CashClosingStatus;
+  createdByName: string;
+  cancelledByName?: string;
+  cancelReason?: string;
+  cancelledAt?: Timestamp;
+  storeId: string;
+  ownerId: string;
+  createdAt?: Timestamp;
+  updatedAt?: Timestamp;
+}
+
+export interface CashClosingExpense {
+  id: string;
+  closingId: string;
+  description: string;
+  amount: number;
+  storeId: string;
+  ownerId: string;
+  createdAt?: Timestamp;
+}
+
+export interface CashClosingAttachment {
+  id: string;
+  closingId: string;
+  name: string;
+  mimeType: string;
+  size: number;
+  chunkCount: number;
   storeId: string;
   ownerId: string;
   createdAt?: Timestamp;
