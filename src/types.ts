@@ -244,6 +244,11 @@ export interface CashClosing {
   diffStatus: CashClosingDiffStatus;
   attachmentCount: number;
   note: string;
+  agrinasAmount?: number;
+  agrinasTransferDate?: string; // YYYY-MM-DD
+  agrinasTransferTime?: string; // HH:mm
+  agrinasRefNote?: string;
+  agrinasProofCount?: number;
   status: CashClosingStatus;
   createdByName: string;
   cancelledByName?: string;

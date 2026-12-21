@@ -8,6 +8,7 @@ import {
   CheckCircle2,
   History,
   ImagePlus,
+  Landmark,
   Loader2,
   Plus,
   Search,
@@ -31,7 +32,7 @@ import {
   getLocalDateInput,
   getYesterdayDateInput,
 } from '../lib/formatters';
-import { createCashClosing } from '../services/cashClosingService';
+import { createCashClosing, MAX_AGRINAS_PROOFS } from '../services/cashClosingService';
 import {
   CASH_CLOSING_SHIFTS,
   CashClosing,
@@ -39,6 +40,11 @@ import {
   Sale,
 } from '../types';
 import { CashClosingDetailModal } from './CashClosingDetailModal';
+
+function getCurrentTimeInput(): string {
+  const now = new Date();
+  return `${String(now.getHours()).padStart(2, '0')}:${String(now.getMinutes()).padStart(2, '0')}`;
+}
 
 interface CashClosingViewProps {
   user: User;
@@ -98,11 +104,22 @@ export const CashClosingView: React.FC<CashClosingViewProps> = ({
   const [photos, setPhotos] = useState<PreparedAttachment[]>([]);
   const [preparingPhoto, setPreparingPhoto] = useState(false);
 
+  // Setoran ke Agrinas state
+  const [agrinasAmount, setAgrinasAmount] = useState('0');
+  const [agrinasAmountEdited, setAgrinasAmountEdited] = useState(false);
+  const [agrinasTransferDate, setAgrinasTransferDate] = useState(todayStr);
+  const [agrinasTransferTime, setAgrinasTransferTime] = useState(() => getCurrentTimeInput());
+  const [agrinasRefNote, setAgrinasRefNote] = useState('');
+  const [agrinasProofs, setAgrinasProofs] = useState<PreparedAttachment[]>([]);
+  const [preparingAgrinasProof, setPreparingAgrinasProof] = useState(false);
+
   const [submitting, setSubmitting] = useState(false);
   const submitLockRef = useRef(false);
 
   const cameraRef = useRef<HTMLInputElement | null>(null);
   const galleryRef = useRef<HTMLInputElement | null>(null);
+  const agrinasCameraRef = useRef<HTMLInputElement | null>(null);
+  const agrinasGalleryRef = useRef<HTMLInputElement | null>(null);
 
   // === Tab 2: History Filter State ===
   const [historySearch, setHistorySearch] = useState('');
@@ -147,17 +164,30 @@ export const CashClosingView: React.FC<CashClosingViewProps> = ({
   const difference = hasActualCash ? actualCashNum - expectedCash : 0;
   const diffStatus = computeDiffStatus(difference);
 
+  // Auto-fill Agrinas transfer amount with selected date's total omzet unless edited manually
+  React.useEffect(() => {
+    if (!agrinasAmountEdited) {
+      setAgrinasAmount(String(Math.max(0, salesSummary.totalOmzet)));
+    }
+  }, [salesSummary.totalOmzet, agrinasAmountEdited]);
+
+  const agrinasAmountNum = Math.max(0, Number(agrinasAmount) || 0);
+  const agrinasDiff = salesSummary.totalOmzet - agrinasAmountNum;
+
   const handleDateChange = (next: string) => {
     if (!next) {
       setClosingDate(todayStr);
+      setAgrinasAmountEdited(false);
       return;
     }
     if (next > todayStr) {
       setClosingDate(todayStr);
+      setAgrinasAmountEdited(false);
       onNotify('error', 'Tanggal tutup kas tidak boleh memilih tanggal masa depan.');
       return;
     }
     setClosingDate(next);
+    setAgrinasAmountEdited(false);
   };
 
   const handlePhotoSelect = async (e: React.ChangeEvent<HTMLInputElement>) => {
@@ -201,6 +231,52 @@ export const CashClosingView: React.FC<CashClosingViewProps> = ({
 
   const handleRemovePhoto = (localId: string) => {
     setPhotos((prev) => prev.filter((p) => p.localId !== localId));
+  };
+
+  const handleAgrinasProofSelect = async (e: React.ChangeEvent<HTMLInputElement>) => {
+    const fileList = e.target.files;
+    if (!fileList || fileList.length === 0) return;
+
+    const files = Array.from(fileList);
+    e.target.value = '';
+
+    const remaining = MAX_AGRINAS_PROOFS - agrinasProofs.length;
+    if (remaining <= 0) {
+      onNotify('error', `Maksimal ${MAX_AGRINAS_PROOFS} foto bukti transfer Agrinas.`);
+      return;
+    }
+
+    const toProcess = files.slice(0, remaining);
+    if (files.length > remaining) {
+      onNotify(
+        'info',
+        `Hanya ${remaining} foto bukti transfer pertama yang ditambahkan (maks ${MAX_AGRINAS_PROOFS} foto).`
+      );
+    }
+
+    setPreparingAgrinasProof(true);
+    try {
+      const prepared: PreparedAttachment[] = [];
+      for (const file of toProcess) {
+        if (!isImageMime(file.type)) {
+          onNotify('error', `"${file.name}" bukan file foto. Gunakan JPG atau PNG.`);
+          continue;
+        }
+        const item = await prepareAttachmentFile(file);
+        prepared.push(item);
+      }
+      if (prepared.length > 0) {
+        setAgrinasProofs((prev) => [...prev, ...prepared].slice(0, MAX_AGRINAS_PROOFS));
+      }
+    } catch (err) {
+      onNotify('error', err instanceof Error ? err.message : 'Gagal memproses foto bukti transfer.');
+    } finally {
+      setPreparingAgrinasProof(false);
+    }
+  };
+
+  const handleRemoveAgrinasProof = (localId: string) => {
+    setAgrinasProofs((prev) => prev.filter((p) => p.localId !== localId));
   };
 
   const handleAddExpense = () => {
@@ -274,6 +350,11 @@ export const CashClosingView: React.FC<CashClosingViewProps> = ({
         actualCash: actualCashNum,
         note,
         attachments: photos,
+        agrinasAmount: agrinasAmountNum,
+        agrinasTransferDate,
+        agrinasTransferTime,
+        agrinasRefNote,
+        agrinasProofs,
       });
 
       if (attachmentFailed) {
@@ -295,6 +376,11 @@ export const CashClosingView: React.FC<CashClosingViewProps> = ({
       setActualCash('');
       setNote('');
       setPhotos([]);
+      setAgrinasAmountEdited(false);
+      setAgrinasTransferDate(getLocalDateInput());
+      setAgrinasTransferTime(getCurrentTimeInput());
+      setAgrinasRefNote('');
+      setAgrinasProofs([]);
       setSubTab('history');
     } catch (err) {
       onNotify('error', err instanceof Error ? err.message : 'Gagal menyimpan tutup kas.');
@@ -406,7 +492,7 @@ export const CashClosingView: React.FC<CashClosingViewProps> = ({
                 <div className="flex items-center gap-1.5">
                   <button
                     type="button"
-                    onClick={() => setClosingDate(todayStr)}
+                    onClick={() => handleDateChange(todayStr)}
                     className={`min-h-[34px] px-3 rounded-lg text-xs font-bold border ${
                       closingDate === todayStr
                         ? 'bg-red-600 text-white border-red-600'
@@ -417,7 +503,7 @@ export const CashClosingView: React.FC<CashClosingViewProps> = ({
                   </button>
                   <button
                     type="button"
-                    onClick={() => setClosingDate(yesterdayStr)}
+                    onClick={() => handleDateChange(yesterdayStr)}
                     className={`min-h-[34px] px-3 rounded-lg text-xs font-bold border ${
                       closingDate === yesterdayStr
                         ? 'bg-amber-500 text-white border-amber-500'
@@ -847,7 +933,225 @@ export const CashClosingView: React.FC<CashClosingViewProps> = ({
             )}
           </section>
 
-          {/* 11. Catatan Kasir */}
+          {/* 11. Setoran ke Agrinas */}
+          <section className="bg-white border border-slate-200 rounded-2xl p-4 sm:p-5 space-y-4">
+            <div className="flex flex-wrap items-start justify-between gap-2">
+              <div className="flex items-center gap-2">
+                <div className="w-8 h-8 rounded-lg bg-emerald-50 text-emerald-700 border border-emerald-200 flex items-center justify-center shrink-0">
+                  <Landmark className="w-4 h-4" />
+                </div>
+                <div>
+                  <h3 className="text-sm font-bold text-slate-900">Setoran ke Agrinas</h3>
+                  <p className="text-[11px] text-slate-500">
+                    Otomatis sama dengan omset hari ini (bisa diubah jika berbeda)
+                  </p>
+                </div>
+              </div>
+              <span
+                className={`px-2 py-0.5 rounded-md text-[11px] font-bold shrink-0 ${
+                  agrinasProofs.length > 0
+                    ? 'bg-emerald-100 text-emerald-800'
+                    : salesSummary.totalOmzet > 0
+                    ? 'bg-amber-100 text-amber-900'
+                    : 'bg-slate-100 text-slate-600'
+                }`}
+              >
+                {agrinasProofs.length > 0 ? `Bukti: Ada (${agrinasProofs.length})` : 'Bukti: Belum ada'}
+              </span>
+            </div>
+
+            <div>
+              <div className="flex items-center justify-between gap-2 mb-1.5">
+                <label
+                  htmlFor="agrinas-amount-input"
+                  className="text-xs font-semibold text-slate-700"
+                >
+                  Jumlah Ditransfer
+                </label>
+                {agrinasAmountEdited && (
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setAgrinasAmountEdited(false);
+                      setAgrinasAmount(String(Math.max(0, salesSummary.totalOmzet)));
+                    }}
+                    className="text-[11px] font-bold text-red-600 hover:underline"
+                  >
+                    Samakan Omset ({formatRupiah(salesSummary.totalOmzet)})
+                  </button>
+                )}
+              </div>
+              <input
+                id="agrinas-amount-input"
+                type="number"
+                min={0}
+                step="any"
+                value={agrinasAmount}
+                onChange={(e) => {
+                  setAgrinasAmountEdited(true);
+                  setAgrinasAmount(e.target.value);
+                }}
+                placeholder="Otomatis terisi total omset"
+                className="w-full min-h-[48px] px-3.5 rounded-xl border border-slate-300 text-base font-mono font-bold tabular-nums focus:outline-none focus:ring-2 focus:ring-red-500"
+              />
+              <div className="mt-1.5 flex flex-wrap items-center justify-between gap-1 text-[11px] tabular-nums">
+                <span className="text-slate-500">= {formatRupiah(agrinasAmountNum)}</span>
+                <span
+                  className={`font-bold ${
+                    agrinasDiff === 0
+                      ? 'text-emerald-700'
+                      : agrinasDiff > 0
+                      ? 'text-amber-700'
+                      : 'text-red-600'
+                  }`}
+                >
+                  {agrinasDiff === 0
+                    ? 'Selisih: Rp 0 (Sesuai Omset)'
+                    : agrinasDiff > 0
+                    ? `Selisih belum ditransfer: ${formatRupiah(agrinasDiff)}`
+                    : `Lebih transfer: ${formatRupiah(Math.abs(agrinasDiff))}`}
+                </span>
+              </div>
+            </div>
+
+            <div className="grid grid-cols-2 gap-2.5">
+              <div>
+                <label
+                  htmlFor="agrinas-date-input"
+                  className="block text-xs font-semibold text-slate-700 mb-1.5"
+                >
+                  Tanggal Transfer
+                </label>
+                <input
+                  id="agrinas-date-input"
+                  type="date"
+                  value={agrinasTransferDate}
+                  onChange={(e) => setAgrinasTransferDate(e.target.value)}
+                  className="w-full min-h-[44px] px-3 rounded-xl border border-slate-300 text-xs sm:text-sm font-semibold focus:outline-none focus:ring-2 focus:ring-red-500"
+                />
+              </div>
+              <div>
+                <label
+                  htmlFor="agrinas-time-input"
+                  className="block text-xs font-semibold text-slate-700 mb-1.5"
+                >
+                  Jam Transfer
+                </label>
+                <input
+                  id="agrinas-time-input"
+                  type="time"
+                  value={agrinasTransferTime}
+                  onChange={(e) => setAgrinasTransferTime(e.target.value)}
+                  className="w-full min-h-[44px] px-3 rounded-xl border border-slate-300 text-xs sm:text-sm font-semibold focus:outline-none focus:ring-2 focus:ring-red-500"
+                />
+              </div>
+            </div>
+
+            <div className="space-y-2">
+              <div className="flex items-center justify-between gap-2">
+                <p className="text-xs font-semibold text-slate-700">
+                  Foto Bukti Transfer <span className="text-slate-400 font-normal">(Maks {MAX_AGRINAS_PROOFS})</span>
+                </p>
+                <span className="text-[11px] font-bold text-slate-500 tabular-nums">
+                  {agrinasProofs.length}/{MAX_AGRINAS_PROOFS}
+                </span>
+              </div>
+
+              <div className="grid grid-cols-2 gap-2.5">
+                <button
+                  type="button"
+                  disabled={preparingAgrinasProof || agrinasProofs.length >= MAX_AGRINAS_PROOFS}
+                  onClick={() => agrinasCameraRef.current?.click()}
+                  className="min-h-[44px] px-3 rounded-xl bg-emerald-600 hover:bg-emerald-700 disabled:bg-slate-300 text-white text-xs font-bold inline-flex items-center justify-center gap-1.5"
+                >
+                  <Camera className="w-4 h-4" />
+                  Foto Bukti
+                </button>
+                <button
+                  type="button"
+                  disabled={preparingAgrinasProof || agrinasProofs.length >= MAX_AGRINAS_PROOFS}
+                  onClick={() => agrinasGalleryRef.current?.click()}
+                  className="min-h-[44px] px-3 rounded-xl border border-slate-300 bg-white hover:bg-slate-50 disabled:opacity-50 text-slate-700 text-xs font-bold inline-flex items-center justify-center gap-1.5"
+                >
+                  <ImagePlus className="w-4 h-4 text-emerald-600" />
+                  Pilih Galeri
+                </button>
+              </div>
+
+              <input
+                ref={agrinasCameraRef}
+                type="file"
+                accept="image/*"
+                capture="environment"
+                onChange={handleAgrinasProofSelect}
+                className="hidden"
+              />
+              <input
+                ref={agrinasGalleryRef}
+                type="file"
+                accept="image/*"
+                multiple
+                onChange={handleAgrinasProofSelect}
+                className="hidden"
+              />
+
+              {preparingAgrinasProof && (
+                <p className="text-xs text-slate-600 inline-flex items-center gap-1.5">
+                  <Loader2 className="w-3.5 h-3.5 animate-spin text-emerald-600" />
+                  Mengompres foto bukti transfer...
+                </p>
+              )}
+
+              {agrinasProofs.length > 0 && (
+                <div className="grid grid-cols-3 gap-2.5 pt-1">
+                  {agrinasProofs.map((proof) => (
+                    <div
+                      key={proof.localId}
+                      className="relative rounded-xl border border-emerald-200 overflow-hidden bg-slate-100 aspect-square"
+                    >
+                      <img
+                        src={proof.dataUrl}
+                        alt={proof.name}
+                        className="w-full h-full object-cover"
+                      />
+                      <button
+                        type="button"
+                        onClick={() => handleRemoveAgrinasProof(proof.localId)}
+                        aria-label={`Hapus bukti ${proof.name}`}
+                        className="absolute top-1 right-1 w-6 h-6 rounded-full bg-black/70 text-white flex items-center justify-center"
+                      >
+                        <X className="w-3.5 h-3.5" />
+                      </button>
+                      <div className="absolute bottom-0 inset-x-0 bg-black/55 px-1.5 py-0.5 text-[9px] text-white truncate">
+                        {formatFileSize(proof.size)}
+                      </div>
+                    </div>
+                  ))}
+                </div>
+              )}
+            </div>
+
+            <div>
+              <label
+                htmlFor="agrinas-ref-input"
+                className="block text-xs font-semibold text-slate-700 mb-1.5"
+              >
+                Keterangan / Nomor Referensi Transfer{' '}
+                <span className="text-slate-400 font-normal">(Opsional)</span>
+              </label>
+              <input
+                id="agrinas-ref-input"
+                type="text"
+                maxLength={250}
+                value={agrinasRefNote}
+                onChange={(e) => setAgrinasRefNote(e.target.value)}
+                placeholder="Contoh: BRImo Ref 1234567890"
+                className="w-full min-h-[44px] px-3.5 rounded-xl border border-slate-300 text-sm focus:outline-none focus:ring-2 focus:ring-red-500"
+              />
+            </div>
+          </section>
+
+          {/* 12. Catatan Kasir */}
           <section className="bg-white border border-slate-200 rounded-2xl p-4 sm:p-5 space-y-2">
             <label
               htmlFor="closing-note-input"
@@ -876,10 +1180,16 @@ export const CashClosingView: React.FC<CashClosingViewProps> = ({
             />
           </section>
 
-          {/* 12. Submit Button */}
+          {/* 13. Submit Button */}
           <button
             type="submit"
-            disabled={submitting || preparingPhoto || Boolean(duplicateClosing) || isFutureDate}
+            disabled={
+              submitting ||
+              preparingPhoto ||
+              preparingAgrinasProof ||
+              Boolean(duplicateClosing) ||
+              isFutureDate
+            }
             className="w-full min-h-[52px] rounded-2xl bg-red-600 hover:bg-red-700 disabled:bg-slate-300 disabled:cursor-not-allowed text-white text-sm font-extrabold shadow-sm inline-flex items-center justify-center gap-2 transition-colors"
           >
             {submitting ? (
@@ -1036,9 +1346,26 @@ export const CashClosingView: React.FC<CashClosingViewProps> = ({
                     </div>
                   </div>
 
-                  <div className="flex items-center justify-between text-[11px] text-slate-400 pt-1">
-                    <span>Diinput: {formatDateTime(item.createdAt)}</span>
-                    <span className="font-semibold text-red-600">{item.attachmentCount} foto · Detail →</span>
+                  <div className="flex flex-wrap items-center justify-between gap-2 text-[11px] text-slate-400 pt-1">
+                    <div className="flex flex-wrap items-center gap-1.5">
+                      <span>Diinput: {formatDateTime(item.createdAt)}</span>
+                      {item.totalOmzet > 0 && (
+                        <span
+                          className={`px-1.5 py-0.5 rounded font-bold text-[10px] ${
+                            (item.agrinasProofCount ?? 0) > 0
+                              ? 'bg-emerald-100 text-emerald-800'
+                              : 'bg-amber-100 text-amber-900'
+                          }`}
+                        >
+                          {(item.agrinasProofCount ?? 0) > 0
+                            ? 'Bukti Agrinas: Ada'
+                            : 'Bukti Agrinas: Belum ada'}
+                        </span>
+                      )}
+                    </div>
+                    <span className="font-semibold text-red-600">
+                      {item.attachmentCount + (item.agrinasProofCount ?? 0)} foto · Detail →
+                    </span>
                   </div>
                 </button>
               ))}

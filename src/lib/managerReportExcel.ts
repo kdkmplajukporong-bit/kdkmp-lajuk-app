@@ -50,6 +50,19 @@ export interface ManagerCashRow {
   diffLabel: string;
 }
 
+export interface ManagerAgrinasRow {
+  dateStr: string;
+  dateLabel: string;
+  omset: number;
+  sudahDitransfer: number;
+  selisih: number;
+  transferDateTime: string;
+  refNote: string;
+  hasProof: boolean;
+  buktiLabel: 'Ada' | 'Belum ada';
+  needsWarning: boolean; // omset > 0 && !hasProof
+}
+
 export interface ManagerMonthlyReport {
   month: number; // 1..12
   year: number;
@@ -72,11 +85,16 @@ export interface ManagerMonthlyReport {
   cashOutTotal: number;
   cashRemaining: number; // cashInTotal - cashOutTotal
   cashClosingCount: number;
+  // Agrinas transfer summary
+  agrinasTransferredTotal: number;
+  agrinasDiffTotal: number;
+  agrinasMissingProofDays: number;
   // Sheet datasets
   soldProductRows: ManagerProductSoldRow[];
   goodsInRows: ManagerGoodsInRow[];
   stockRows: ManagerStockRow[];
   cashRows: ManagerCashRow[];
+  agrinasRows: ManagerAgrinasRow[];
 }
 
 export interface ReceiptDetailBundle {
@@ -126,6 +144,7 @@ export function buildManagerMonthlyReport(params: {
   let transactionCount = 0;
   let totalItemSold = 0;
   const salesDatesSet = new Set<string>();
+  const omsetByDate = new Map<string, number>();
 
   const prodSoldMap = new Map<
     string,
@@ -158,6 +177,7 @@ export function buildManagerMonthlyReport(params: {
     totalItemSold += qty;
     totalOmset += subtotal;
     salesDatesSet.add(dateStr);
+    omsetByDate.set(dateStr, (omsetByDate.get(dateStr) ?? 0) + subtotal);
 
     const key = productName.toLowerCase();
     const existing = prodSoldMap.get(key);
@@ -341,6 +361,88 @@ export function buildManagerMonthlyReport(params: {
 
   const cashRemaining = cashInTotal - cashOutTotal;
 
+  // ===== 5. SETORAN KE AGRINAS (SHEET 5) =====
+  const closingsByDate = new Map<string, CashClosing[]>();
+  for (const c of monthClosings) {
+    const arr = closingsByDate.get(c.closingDate) ?? [];
+    arr.push(c);
+    closingsByDate.set(c.closingDate, arr);
+  }
+
+  const allAgrinasDates = Array.from(
+    new Set<string>([...omsetByDate.keys(), ...closingsByDate.keys()])
+  ).sort((a, b) => a.localeCompare(b));
+
+  let agrinasTransferredTotal = 0;
+  let agrinasDiffTotal = 0;
+  let agrinasMissingProofDays = 0;
+
+  const agrinasRows: ManagerAgrinasRow[] = allAgrinasDates.map((dateStr) => {
+    const omset = omsetByDate.get(dateStr) ?? 0;
+    const dayClosings = closingsByDate.get(dateStr) ?? [];
+
+    const hasExplicitTransfer = dayClosings.some(
+      (c) => typeof c.agrinasAmount === 'number' && Number.isFinite(c.agrinasAmount)
+    );
+    // Default rule: omset is transferred to Agrinas on the same day => Sudah Ditransfer = omset, Selisih = 0
+    const sudahDitransfer = hasExplicitTransfer
+      ? dayClosings.reduce(
+          (sum, c) =>
+            sum +
+            (typeof c.agrinasAmount === 'number' && Number.isFinite(c.agrinasAmount)
+              ? Math.max(0, c.agrinasAmount)
+              : Math.max(0, Number(c.totalOmzet) || 0)),
+          0
+        )
+      : omset;
+
+    const selisih = omset - sudahDitransfer;
+    const hasProof = dayClosings.some((c) => (Number(c.agrinasProofCount) || 0) > 0);
+    const buktiLabel: 'Ada' | 'Belum ada' = hasProof ? 'Ada' : 'Belum ada';
+    const needsWarning = omset > 0 && !hasProof;
+
+    if (needsWarning) {
+      agrinasMissingProofDays += 1;
+    }
+    agrinasTransferredTotal += sudahDitransfer;
+    agrinasDiffTotal += selisih;
+
+    const transferLabels = dayClosings
+      .filter((c) => c.agrinasTransferDate)
+      .map((c) => {
+        const dLabel = formatIndoFullDate(c.agrinasTransferDate!);
+        return c.agrinasTransferTime ? `${dLabel} ${c.agrinasTransferTime}` : dLabel;
+      });
+    const transferDateTime =
+      transferLabels.length > 0
+        ? Array.from(new Set(transferLabels)).join(', ')
+        : omset > 0
+        ? `${formatIndoFullDate(dateStr)} (hari yang sama)`
+        : '-';
+
+    const refNotes = Array.from(
+      new Set(
+        dayClosings
+          .map((c) => (c.agrinasRefNote || '').trim())
+          .filter((s) => s.length > 0)
+      )
+    );
+    const refNote = refNotes.length > 0 ? refNotes.join(' | ') : '-';
+
+    return {
+      dateStr,
+      dateLabel: formatIndoFullDate(dateStr),
+      omset,
+      sudahDitransfer,
+      selisih,
+      transferDateTime,
+      refNote,
+      hasProof,
+      buktiLabel,
+      needsWarning,
+    };
+  });
+
   return {
     month: safeMonth,
     year,
@@ -362,10 +464,14 @@ export function buildManagerMonthlyReport(params: {
     cashOutTotal,
     cashRemaining,
     cashClosingCount: monthClosings.length,
+    agrinasTransferredTotal,
+    agrinasDiffTotal,
+    agrinasMissingProofDays,
     soldProductRows,
     goodsInRows,
     stockRows,
     cashRows,
+    agrinasRows,
   };
 }
 
@@ -527,12 +633,39 @@ export async function buildManagerReportWorkbook(
     isCurrency: boolean;
     note: string;
     highlight?: boolean;
+    warn?: boolean;
   }> = [
     {
-      label: 'Total Omset Penjualan',
+      label: 'Total Omset',
       value: report.totalOmset,
       isCurrency: true,
       note: 'Seluruh penjualan bulan ini',
+    },
+    {
+      label: 'Total Ditransfer ke Agrinas',
+      value: report.agrinasTransferredTotal,
+      isCurrency: true,
+      note: 'Setoran omset ke Agrinas (default hari yang sama)',
+    },
+    {
+      label: 'Selisih Belum Ditransfer',
+      value: report.agrinasDiffTotal,
+      isCurrency: true,
+      note:
+        report.agrinasDiffTotal === 0
+          ? 'Sesuai omset (Rp 0)'
+          : 'Total Omset dikurangi Sudah Ditransfer',
+      warn: report.agrinasDiffTotal > 0,
+    },
+    {
+      label: 'Jumlah Hari yang Bukti Transfernya Belum Ada',
+      value: report.agrinasMissingProofDays,
+      isCurrency: false,
+      note:
+        report.agrinasMissingProofDays === 0
+          ? 'Semua hari beromset sudah ada bukti'
+          : 'Cek baris kuning di Sheet Setoran ke Agrinas',
+      warn: report.agrinasMissingProofDays > 0,
     },
     {
       label: 'Jumlah Transaksi',
@@ -606,15 +739,27 @@ export async function buildManagerReportWorkbook(
   summaryItems.forEach((item, idx) => {
     const row = wsSummary.addRow([idx + 1, item.label, item.value, item.note]);
     row.height = item.highlight ? 25 : 22;
-    const bg = item.highlight ? KDKMP_RED_SOFT : idx % 2 === 1 ? ZEBRA_BG : 'FFFFFFFF';
+    const bg = item.highlight
+      ? KDKMP_RED_SOFT
+      : item.warn
+      ? 'FFFEF08A'
+      : idx % 2 === 1
+      ? ZEBRA_BG
+      : 'FFFFFFFF';
     row.eachCell((cell, colNum) => {
       cell.fill = { type: 'pattern', pattern: 'solid', fgColor: { argb: bg } };
-      cell.border = item.highlight ? totalBorder : thinBorder(BORDER_SLATE);
+      cell.border = item.highlight
+        ? totalBorder
+        : item.warn
+        ? thinBorder('FFEAB308')
+        : thinBorder(BORDER_SLATE);
       cell.font = {
         name: 'Calibri',
         size: item.highlight ? 11 : 10.5,
-        bold: Boolean(item.highlight) || colNum === 3,
-        color: { argb: item.highlight ? KDKMP_RED_DARK : TEXT_DARK },
+        bold: Boolean(item.highlight) || Boolean(item.warn) || colNum === 3,
+        color: {
+          argb: item.highlight ? KDKMP_RED_DARK : item.warn ? 'FF713F12' : TEXT_DARK,
+        },
       };
       if (colNum === 1) {
         cell.alignment = { vertical: 'middle', horizontal: 'center' };
@@ -627,8 +772,10 @@ export async function buildManagerReportWorkbook(
         cell.font = {
           name: 'Calibri',
           size: 9.5,
-          italic: !item.highlight,
-          color: { argb: item.highlight ? KDKMP_RED_DARK : TEXT_MUTED },
+          italic: !item.highlight && !item.warn,
+          color: {
+            argb: item.highlight ? KDKMP_RED_DARK : item.warn ? 'FF854D0E' : TEXT_MUTED,
+          },
         };
         cell.alignment = { vertical: 'middle', horizontal: 'left' };
       }
@@ -931,116 +1078,106 @@ export async function buildManagerReportWorkbook(
     7: 15,
   });
 
-  // ================= SHEET 5: REKAP KAS (TUTUP KAS HARIAN) =================
-  const wsCash = workbook.addWorksheet('Rekap Kas', {
+  // ================= SHEET 5: SETORAN KE AGRINAS =================
+  const wsAgrinas = workbook.addWorksheet('Setoran ke Agrinas', {
     views: [{ state: 'frozen', ySplit: 4 }],
   });
   styleSubSheetTitle(
-    wsCash,
-    'K',
-    'Rekap Kas Harian - KDKMP Glagaharum',
-    `Periode: ${report.periodLabel}`
+    wsAgrinas,
+    'G',
+    'Setoran ke Agrinas - KDKMP Glagaharum',
+    `Periode: ${report.periodLabel} (baris kuning = omset ada, bukti transfer belum ada)`
   );
-  styleHeaderRow(wsCash.getRow(4), [
+  styleHeaderRow(wsAgrinas.getRow(4), [
     'Tanggal',
-    'Shift',
-    'Kasir',
-    'Modal Awal',
-    'Kas Masuk',
-    'Kas Keluar',
-    'Piutang / Bon',
-    'Kas Diharapkan',
-    'Kas Fisik',
+    'Omset Hari Itu',
+    'Sudah Ditransfer',
     'Selisih',
-    'Status',
+    'Tanggal & Jam Transfer',
+    'No. Ref / Keterangan',
+    'Bukti Transfer',
   ]);
 
-  let sumOpening = 0;
-  let sumPiutang = 0;
-  let sumExpected = 0;
-  let sumActual = 0;
-  let sumDiff = 0;
+  const WARN_YELLOW_BG = 'FFFEF08A';
+  const WARN_YELLOW_BORDER = 'FFEAB308';
+  const WARN_TEXT = 'FF713F12';
 
-  report.cashRows.forEach((c, idx) => {
-    sumOpening += c.openingCash;
-    sumPiutang += c.piutang;
-    sumExpected += c.expectedCash;
-    sumActual += c.actualCash;
-    sumDiff += c.difference;
-
-    const r = wsCash.addRow([
-      c.dateLabel,
-      c.shift,
-      c.cashierName,
-      c.openingCash,
-      c.cashIn,
-      c.cashOut,
-      c.piutang,
-      c.expectedCash,
-      c.actualCash,
-      c.difference,
-      c.diffLabel,
+  report.agrinasRows.forEach((a, idx) => {
+    const r = wsAgrinas.addRow([
+      a.dateLabel,
+      a.omset,
+      a.sudahDitransfer,
+      a.selisih,
+      a.transferDateTime,
+      a.refNote,
+      a.buktiLabel,
     ]);
-    r.height = 21;
-    const bg = idx % 2 === 1 ? ZEBRA_BG : 'FFFFFFFF';
+    r.height = 22;
+    const bg = a.needsWarning ? WARN_YELLOW_BG : idx % 2 === 1 ? ZEBRA_BG : 'FFFFFFFF';
+    const bdr = a.needsWarning ? thinBorder(WARN_YELLOW_BORDER) : thinBorder(BORDER_SLATE);
+
     r.eachCell((cell, colNum) => {
-      cell.font = { name: 'Calibri', size: 10.5, color: { argb: TEXT_DARK } };
       cell.fill = { type: 'pattern', pattern: 'solid', fgColor: { argb: bg } };
-      cell.border = thinBorder(BORDER_SLATE);
-      if (colNum === 2 || colNum === 11) {
-        cell.alignment = { vertical: 'middle', horizontal: 'center' };
-      } else if (colNum === 1 || colNum === 3) {
-        cell.alignment = { vertical: 'middle', horizontal: 'left' };
-      } else {
+      cell.border = bdr;
+      cell.font = {
+        name: 'Calibri',
+        size: 10.5,
+        bold: colNum === 7 && a.needsWarning,
+        color: { argb: a.needsWarning ? WARN_TEXT : TEXT_DARK },
+      };
+      if (colNum === 2 || colNum === 3 || colNum === 4) {
         cell.alignment = { vertical: 'middle', horizontal: 'right' };
         cell.numFmt = RUPIAH_FMT;
+      } else if (colNum === 7) {
+        cell.alignment = { vertical: 'middle', horizontal: 'center' };
+        if (a.hasProof) {
+          cell.font = { name: 'Calibri', size: 10.5, bold: true, color: { argb: 'FF047857' } };
+        } else if (a.needsWarning) {
+          cell.font = { name: 'Calibri', size: 10.5, bold: true, color: { argb: WARN_TEXT } };
+        }
+      } else {
+        cell.alignment = { vertical: 'middle', horizontal: 'left' };
       }
     });
   });
 
-  wsCash.autoFilter =
-    report.cashRows.length > 0 ? `A4:K${4 + report.cashRows.length}` : 'A4:K4';
+  wsAgrinas.autoFilter =
+    report.agrinasRows.length > 0 ? `A4:G${4 + report.agrinasRows.length}` : 'A4:G4';
 
-  const cashTotalRow = wsCash.addRow([
-    `TOTAL (Sisa Kas: Rp ${report.cashRemaining.toLocaleString('id-ID')})`,
+  const agrinasTotalRow = wsAgrinas.addRow([
+    'TOTAL SETORAN KE AGRINAS',
+    report.totalOmset,
+    report.agrinasTransferredTotal,
+    report.agrinasDiffTotal,
     '',
     '',
-    sumOpening,
-    report.cashInTotal,
-    report.cashOutTotal,
-    sumPiutang,
-    sumExpected,
-    sumActual,
-    sumDiff,
-    '',
+    report.agrinasMissingProofDays === 0
+      ? 'Lengkap'
+      : `${report.agrinasMissingProofDays} hari belum ada bukti`,
   ]);
-  cashTotalRow.height = 24;
-  wsCash.mergeCells(`A${cashTotalRow.number}:C${cashTotalRow.number}`);
-  cashTotalRow.eachCell({ includeEmpty: true }, (cell, colNum) => {
+  agrinasTotalRow.height = 24;
+  wsAgrinas.mergeCells(`E${agrinasTotalRow.number}:F${agrinasTotalRow.number}`);
+  agrinasTotalRow.eachCell({ includeEmpty: true }, (cell, colNum) => {
     cell.font = { name: 'Calibri', size: 10.5, bold: true, color: { argb: KDKMP_RED_DARK } };
     cell.fill = { type: 'pattern', pattern: 'solid', fgColor: { argb: KDKMP_RED_SOFT } };
     cell.border = totalBorder;
-    if (colNum <= 3) {
+    if (colNum === 1) {
       cell.alignment = { vertical: 'middle', horizontal: 'left' };
-    } else if (colNum === 11) {
-      cell.alignment = { vertical: 'middle', horizontal: 'center' };
-    } else {
+    } else if (colNum === 2 || colNum === 3 || colNum === 4) {
       cell.alignment = { vertical: 'middle', horizontal: 'right' };
       cell.numFmt = RUPIAH_FMT;
+    } else {
+      cell.alignment = { vertical: 'middle', horizontal: 'center' };
     }
   });
-  autoFitColumns(wsCash, 11, [4, 5, 6, 7, 8, 9, 10], {
+  autoFitColumns(wsAgrinas, 7, [2, 3, 4], {
     1: 22,
-    2: 11,
+    2: 18,
     3: 18,
     4: 16,
-    5: 16,
-    6: 16,
-    7: 16,
-    8: 16,
-    9: 16,
-    10: 14,
-    11: 11,
+    5: 26,
+    6: 24,
+    7: 22,
   });
 
   return workbook;

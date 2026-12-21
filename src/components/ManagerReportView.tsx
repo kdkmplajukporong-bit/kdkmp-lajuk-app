@@ -1,9 +1,11 @@
 import React, { useEffect, useMemo, useState } from 'react';
 import { User } from 'firebase/auth';
 import {
+  AlertTriangle,
   ArrowLeft,
   Download,
   FileBarChart2,
+  Landmark,
   Loader2,
   Package,
   PackageCheck,
@@ -308,6 +310,52 @@ export const ManagerReportView: React.FC<ManagerReportViewProps> = ({
           </div>
         </div>
 
+        {/* Setoran ke Agrinas Summary */}
+        <div
+          className={`rounded-xl border p-3.5 grid grid-cols-1 sm:grid-cols-3 gap-3 text-xs ${
+            report.agrinasMissingProofDays > 0 || report.agrinasDiffTotal > 0
+              ? 'bg-amber-50 border-amber-300'
+              : 'bg-emerald-50/70 border-emerald-200'
+          }`}
+        >
+          <div className="flex items-start gap-2">
+            <Landmark className="w-4 h-4 text-emerald-700 shrink-0 mt-0.5" />
+            <div>
+              <p className="text-[11px] font-semibold text-slate-600">Total Ditransfer ke Agrinas</p>
+              <p className="text-sm font-extrabold text-slate-900 tabular-nums">
+                {formatRupiah(report.agrinasTransferredTotal)}
+              </p>
+            </div>
+          </div>
+          <div>
+            <p className="text-[11px] font-semibold text-slate-600">Selisih Belum Ditransfer</p>
+            <p
+              className={`text-sm font-extrabold tabular-nums ${
+                report.agrinasDiffTotal === 0 ? 'text-emerald-700' : 'text-red-700'
+              }`}
+            >
+              {formatRupiah(report.agrinasDiffTotal)}
+            </p>
+          </div>
+          <div className="flex items-start gap-2">
+            {report.agrinasMissingProofDays > 0 && (
+              <AlertTriangle className="w-4 h-4 text-amber-700 shrink-0 mt-0.5" />
+            )}
+            <div>
+              <p className="text-[11px] font-semibold text-slate-600">Bukti Transfer Belum Ada</p>
+              <p
+                className={`text-sm font-extrabold tabular-nums ${
+                  report.agrinasMissingProofDays === 0 ? 'text-emerald-700' : 'text-amber-900'
+                }`}
+              >
+                {report.agrinasMissingProofDays === 0
+                  ? '0 hari (Lengkap)'
+                  : `${formatNumber(report.agrinasMissingProofDays)} hari`}
+              </p>
+            </div>
+          </div>
+        </div>
+
         {/* Filename & Download Button */}
         <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3 pt-2 border-t border-slate-100">
           <div className="min-w-0">
@@ -348,8 +396,9 @@ export const ManagerReportView: React.FC<ManagerReportViewProps> = ({
       <div className="bg-white border border-slate-200 rounded-2xl p-4 sm:p-5 space-y-2 text-xs text-slate-600 leading-relaxed">
         <h3 className="text-sm font-bold text-slate-900">Isi File Excel (5 Sheet):</h3>
         <p>
-          1. <strong>Ringkasan Manager</strong> — Kop logo KDKMP Glagaharum, ringkasan 11 baris
-          (omset, transaksi, barang masuk, nilai sisa stok harga jual, kas masuk/keluar/sisa kas),
+          1. <strong>Ringkasan Manager</strong> — Kop logo KDKMP Glagaharum, ringkasan 14 baris
+          (Total Omset, Total Ditransfer ke Agrinas, Selisih Belum Ditransfer, Hari Bukti Belum
+          Ada, transaksi, barang masuk, nilai sisa stok harga jual, kas masuk/keluar/sisa kas),
           serta tempat tanda tangan <strong>Manager</strong> &amp; <strong>Ketua Pengurus</strong>.
         </p>
         <p>
@@ -365,8 +414,10 @@ export const ManagerReportView: React.FC<ManagerReportViewProps> = ({
           <strong>Harga Jual</strong> (Sisa Stok &times; Harga Jual). ({formatNumber(report.stockRows.length)} produk)
         </p>
         <p>
-          5. <strong>Rekap Kas</strong> — Rincian Tutup Kas Harian aktif bulan{' '}
-          {report.periodLabel}. ({formatNumber(report.cashRows.length)} laporan kas)
+          5. <strong>Setoran ke Agrinas</strong> — Rekap transfer harian ke Agrinas (otomatis sama
+          dengan omset &amp; selisih Rp 0 jika sesuai), kolom <strong>Bukti Transfer</strong> (Ada
+          / Belum ada), dan baris berwarna <strong>kuning</strong> untuk hari beromset yang bukti
+          transfernya belum diupload. ({formatNumber(report.agrinasRows.length)} tanggal)
         </p>
       </div>
     </div>

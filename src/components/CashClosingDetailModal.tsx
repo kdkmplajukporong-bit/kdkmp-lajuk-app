@@ -7,6 +7,7 @@ import {
   CheckCircle2,
   Download,
   ImageIcon,
+  Landmark,
   Loader2,
   User as UserIcon,
   X,
@@ -22,6 +23,8 @@ import {
   cancelCashClosing,
   fetchCashClosingAttachmentDataUrl,
   fetchCashClosingDetails,
+  getDisplayAttachmentName,
+  isAgrinasProofAttachment,
 } from '../services/cashClosingService';
 import {
   ADMIN_EMAIL,
@@ -95,6 +98,19 @@ export const CashClosingDetailModal: React.FC<CashClosingDetailModalProps> = ({
 
   if (!closing) return null;
 
+  const receiptPhotos = attachments.filter((att) => !isAgrinasProofAttachment(att.name));
+  const agrinasPhotos = attachments.filter((att) => isAgrinasProofAttachment(att.name));
+  const agrinasTransferred =
+    typeof closing.agrinasAmount === 'number' ? closing.agrinasAmount : closing.totalOmzet;
+  const agrinasDiff = closing.totalOmzet - agrinasTransferred;
+  const agrinasDateTimeLabel = closing.agrinasTransferDate
+    ? `${formatDateShortId(closing.agrinasTransferDate)}${
+        closing.agrinasTransferTime ? ` · ${closing.agrinasTransferTime}` : ''
+      }`
+    : closing.totalOmzet > 0
+    ? `${formatDateShortId(closing.closingDate)} (hari yang sama)`
+    : '-';
+
   const handleOpenPhoto = async (att: CashClosingAttachment) => {
     setViewerLoadingId(att.id);
     try {
@@ -104,7 +120,7 @@ export const CashClosingDetailModal: React.FC<CashClosingDetailModalProps> = ({
         closing.id,
         att.id
       );
-      setViewerAtt({ name: att.name, dataUrl });
+      setViewerAtt({ name: getDisplayAttachmentName(att.name), dataUrl });
     } catch (err) {
       onNotify('error', err instanceof Error ? err.message : 'Gagal membuka foto.');
     } finally {
@@ -310,6 +326,114 @@ export const CashClosingDetailModal: React.FC<CashClosingDetailModalProps> = ({
             </div>
           </div>
 
+          {/* Setoran ke Agrinas */}
+          <div className="rounded-xl border border-emerald-200 bg-emerald-50/40 overflow-hidden">
+            <div className="px-3.5 py-2.5 bg-emerald-50 border-b border-emerald-200 flex items-center justify-between gap-2">
+              <span className="text-xs font-bold text-emerald-900 inline-flex items-center gap-1.5">
+                <Landmark className="w-3.5 h-3.5 text-emerald-700" />
+                Setoran ke Agrinas
+              </span>
+              <span
+                className={`px-2 py-0.5 rounded-md text-[10px] font-extrabold ${
+                  agrinasPhotos.length > 0 || (closing.agrinasProofCount ?? 0) > 0
+                    ? 'bg-emerald-200 text-emerald-900'
+                    : closing.totalOmzet > 0
+                    ? 'bg-amber-200 text-amber-950'
+                    : 'bg-slate-200 text-slate-700'
+                }`}
+              >
+                {agrinasPhotos.length > 0 || (closing.agrinasProofCount ?? 0) > 0
+                  ? 'Bukti: Ada'
+                  : 'Bukti: Belum ada'}
+              </span>
+            </div>
+            <div className="p-3.5 space-y-2.5 text-xs">
+              <div className="grid grid-cols-2 gap-2 tabular-nums">
+                <div className="flex flex-col">
+                  <span className="text-[11px] text-slate-500">Omset Hari Itu</span>
+                  <span className="font-bold text-slate-900">{formatRupiah(closing.totalOmzet)}</span>
+                </div>
+                <div className="flex flex-col">
+                  <span className="text-[11px] text-slate-500">Sudah Ditransfer</span>
+                  <span className="font-extrabold text-emerald-800">
+                    {formatRupiah(agrinasTransferred)}
+                  </span>
+                </div>
+                <div className="flex flex-col">
+                  <span className="text-[11px] text-slate-500">Selisih Setoran</span>
+                  <span
+                    className={`font-bold ${
+                      agrinasDiff === 0
+                        ? 'text-emerald-700'
+                        : agrinasDiff > 0
+                        ? 'text-amber-700'
+                        : 'text-red-600'
+                    }`}
+                  >
+                    {agrinasDiff === 0 ? 'Rp 0 (Lunas)' : formatRupiah(agrinasDiff)}
+                  </span>
+                </div>
+                <div className="flex flex-col">
+                  <span className="text-[11px] text-slate-500">Waktu Transfer</span>
+                  <span className="font-semibold text-slate-800">{agrinasDateTimeLabel}</span>
+                </div>
+              </div>
+
+              {closing.agrinasRefNote && (
+                <div className="pt-2 border-t border-emerald-200/70">
+                  <p className="text-[11px] text-slate-500">Keterangan / No. Ref</p>
+                  <p className="font-semibold text-slate-800 mt-0.5">{closing.agrinasRefNote}</p>
+                </div>
+              )}
+
+              <div className="pt-2 border-t border-emerald-200/70 space-y-1.5">
+                <p className="text-[11px] font-bold text-slate-700">
+                  Foto Bukti Transfer ({loading ? '...' : agrinasPhotos.length})
+                  {isReadOnly && (
+                    <span className="ml-1.5 text-[10px] font-semibold text-amber-800">
+                      (Hanya lihat)
+                    </span>
+                  )}
+                </p>
+                {loading ? (
+                  <p className="text-xs text-slate-500">Memuat bukti transfer...</p>
+                ) : agrinasPhotos.length === 0 ? (
+                  <p className="text-xs text-amber-800 bg-amber-50 border border-amber-200 rounded-lg px-2.5 py-2">
+                    Belum ada foto bukti transfer Agrinas yang diunggah.
+                  </p>
+                ) : (
+                  <div className="space-y-1.5">
+                    {agrinasPhotos.map((att) => (
+                      <button
+                        key={att.id}
+                        type="button"
+                        disabled={viewerLoadingId === att.id}
+                        onClick={() => handleOpenPhoto(att)}
+                        className="w-full min-h-[46px] px-3 py-2 rounded-xl border border-emerald-200 bg-white hover:border-emerald-400 flex items-center gap-2.5 text-left transition-colors"
+                      >
+                        <div className="w-8 h-8 rounded-lg bg-emerald-100 text-emerald-700 flex items-center justify-center shrink-0">
+                          {viewerLoadingId === att.id ? (
+                            <Loader2 className="w-4 h-4 animate-spin" />
+                          ) : (
+                            <ImageIcon className="w-4 h-4" />
+                          )}
+                        </div>
+                        <div className="min-w-0">
+                          <p className="text-xs font-semibold text-slate-900 truncate">
+                            {getDisplayAttachmentName(att.name)}
+                          </p>
+                          <p className="text-[11px] text-slate-500">
+                            {formatFileSize(att.size)} · Ketuk untuk lihat
+                          </p>
+                        </div>
+                      </button>
+                    ))}
+                  </div>
+                )}
+              </div>
+            </div>
+          </div>
+
           {closing.note && (
             <div className="rounded-xl bg-slate-50 border border-slate-200 p-3.5 text-xs">
               <p className="font-bold text-slate-700 mb-1">Catatan Kasir</p>
@@ -317,18 +441,18 @@ export const CashClosingDetailModal: React.FC<CashClosingDetailModalProps> = ({
             </div>
           )}
 
-          {/* Uploaded Photos */}
+          {/* Uploaded Struk Kas Photos */}
           <div className="space-y-2">
             <p className="text-xs font-bold text-slate-800">
-              Foto Struk Kas Harian ({attachments.length || closing.attachmentCount})
+              Foto Struk Kas Harian ({loading ? closing.attachmentCount : receiptPhotos.length})
             </p>
             {loading ? (
               <p className="text-xs text-slate-500">Memuat daftar foto...</p>
-            ) : attachments.length === 0 ? (
-              <p className="text-xs text-slate-500">Tidak ada foto lampiran ditemukan.</p>
+            ) : receiptPhotos.length === 0 ? (
+              <p className="text-xs text-slate-500">Tidak ada foto struk kas ditemukan.</p>
             ) : (
               <div className="space-y-2">
-                {attachments.map((att) => (
+                {receiptPhotos.map((att) => (
                   <button
                     key={att.id}
                     type="button"

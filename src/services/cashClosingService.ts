@@ -28,6 +28,19 @@ import {
   STORE_ID,
 } from '../types';
 
+export const AGRINAS_PROOF_PREFIX = 'BUKTI-AGRINAS_';
+export const MAX_AGRINAS_PROOFS = 3;
+
+export function isAgrinasProofAttachment(name: string): boolean {
+  return (name || '').startsWith(AGRINAS_PROOF_PREFIX);
+}
+
+export function getDisplayAttachmentName(name: string): string {
+  return isAgrinasProofAttachment(name)
+    ? name.slice(AGRINAS_PROOF_PREFIX.length)
+    : name;
+}
+
 export interface ExpenseLineInput {
   description: string;
   amount: number;
@@ -43,6 +56,11 @@ export interface CreateCashClosingInput {
   actualCash: number;
   note: string;
   attachments: PreparedAttachment[];
+  agrinasAmount?: number;
+  agrinasTransferDate?: string; // YYYY-MM-DD
+  agrinasTransferTime?: string; // HH:mm
+  agrinasRefNote?: string;
+  agrinasProofs?: PreparedAttachment[];
 }
 
 export function subscribeCashClosings(
@@ -96,8 +114,8 @@ export async function fetchCashClosingDetails(
       ? query(collection(db, expensesPath), where('storeId', '==', STORE_ID), limit(200))
       : query(collection(db, expensesPath), where('ownerId', '==', user.uid), limit(200));
     const attQ = isStoreAuthorized
-      ? query(collection(db, attsPath), where('storeId', '==', STORE_ID), limit(10))
-      : query(collection(db, attsPath), where('ownerId', '==', user.uid), limit(10));
+      ? query(collection(db, attsPath), where('storeId', '==', STORE_ID), limit(15))
+      : query(collection(db, attsPath), where('ownerId', '==', user.uid), limit(15));
 
     const [expSnap, attSnap] = await Promise.all([getDocs(expQ), getDocs(attQ)]);
 
@@ -215,6 +233,24 @@ export async function createCashClosing(
   const closingId = makeSafeDocId('kas');
   const closingRef = doc(db, 'cashClosings', closingId);
 
+  const totalOmzet = Math.max(0, Number(input.summary.totalOmzet) || 0);
+  const agrinasAmount =
+    input.agrinasAmount !== undefined && Number.isFinite(Number(input.agrinasAmount))
+      ? Math.min(100000000000, Math.max(0, Number(input.agrinasAmount)))
+      : totalOmzet;
+  const agrinasTransferDate =
+    input.agrinasTransferDate && /^\d{4}-\d{2}-\d{2}$/.test(input.agrinasTransferDate)
+      ? input.agrinasTransferDate
+      : safeDate;
+  const agrinasTransferTime =
+    input.agrinasTransferTime && /^\d{2}:\d{2}$/.test(input.agrinasTransferTime)
+      ? input.agrinasTransferTime
+      : '';
+  const agrinasRefNote = (input.agrinasRefNote || '').trim().slice(0, 250);
+  const validAgrinasProofs = (input.agrinasProofs || [])
+    .filter((a) => isImageMime(a.mimeType))
+    .slice(0, MAX_AGRINAS_PROOFS);
+
   try {
     const batch = writeBatch(db);
     batch.set(closingRef, {
@@ -225,7 +261,7 @@ export async function createCashClosing(
       cashierName,
       guardName,
       openingCash,
-      totalOmzet: Math.max(0, Number(input.summary.totalOmzet) || 0),
+      totalOmzet,
       totalTunai: Math.max(0, Number(input.summary.totalTunai) || 0),
       totalQris: Math.max(0, Number(input.summary.totalQris) || 0),
       totalTransfer: Math.max(0, Number(input.summary.totalTransfer) || 0),
@@ -239,6 +275,11 @@ export async function createCashClosing(
       diffStatus,
       attachmentCount: validPhotos.length,
       note: cleanNote,
+      agrinasAmount,
+      agrinasTransferDate,
+      agrinasTransferTime,
+      agrinasRefNote,
+      agrinasProofCount: validAgrinasProofs.length,
       status: 'active',
       createdByName: cashierName,
       storeId: STORE_ID,
@@ -264,16 +305,24 @@ export async function createCashClosing(
     handleFirestoreError(error, OperationType.WRITE, `cashClosings/${closingId}`);
   }
 
-  // Upload compressed photo chunks in subcollection
+  // Upload compressed photo chunks in subcollection (struk kas + bukti transfer Agrinas)
+  const uploadQueue: Array<{ att: PreparedAttachment; storedName: string }> = [
+    ...validPhotos.map((att) => ({ att, storedName: att.name.slice(0, 180) })),
+    ...validAgrinasProofs.map((att) => ({
+      att,
+      storedName: `${AGRINAS_PROOF_PREFIX}${att.name}`.slice(0, 180),
+    })),
+  ];
+
   let attachmentFailed = false;
-  for (const att of validPhotos) {
+  for (const { att, storedName } of uploadQueue) {
     const attId = makeSafeDocId('att');
     const chunks = splitDataUrlIntoChunks(att.dataUrl).slice(0, 12);
     try {
       const attBatch = writeBatch(db);
       attBatch.set(doc(db, `cashClosings/${closingId}/attachments`, attId), {
         closingId,
-        name: att.name.slice(0, 180),
+        name: storedName,
         mimeType: att.mimeType.slice(0, 100),
         size: Math.min(5000000, Math.max(1, Math.round(att.size))),
         chunkCount: chunks.length,

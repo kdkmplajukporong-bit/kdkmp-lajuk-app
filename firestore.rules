@@ -380,7 +380,10 @@ service cloud.firestore {
           'guardName', 'openingCash', 'totalOmzet', 'totalTunai', 'totalQris',
           'totalTransfer', 'totalPiutang', 'transactionCount', 'totalExpense',
           'expenseCount', 'expectedCash', 'actualCash', 'difference', 'diffStatus',
-          'attachmentCount', 'note', 'status', 'createdByName',
+          'attachmentCount', 'note',
+          'agrinasAmount', 'agrinasTransferDate', 'agrinasTransferTime',
+          'agrinasRefNote', 'agrinasProofCount',
+          'status', 'createdByName',
           'cancelledByName', 'cancelReason', 'cancelledAt',
           'storeId', 'ownerId', 'createdAt', 'updatedAt'
         ])
@@ -405,6 +408,11 @@ service cloud.firestore {
         && data.diffStatus in ['pas', 'kurang', 'lebih']
         && data.attachmentCount is int && data.attachmentCount >= 1 && data.attachmentCount <= 5
         && data.note is string && data.note.size() <= 500
+        && (!('agrinasAmount' in data) || (data.agrinasAmount is number && data.agrinasAmount >= 0 && data.agrinasAmount <= 100000000000))
+        && (!('agrinasTransferDate' in data) || (data.agrinasTransferDate is string && (data.agrinasTransferDate.size() == 0 || (data.agrinasTransferDate.size() == 10 && data.agrinasTransferDate.matches('^\\d{4}-\\d{2}-\\d{2}$')))))
+        && (!('agrinasTransferTime' in data) || (data.agrinasTransferTime is string && (data.agrinasTransferTime.size() == 0 || (data.agrinasTransferTime.size() == 5 && data.agrinasTransferTime.matches('^\\d{2}:\\d{2}$')))))
+        && (!('agrinasRefNote' in data) || (data.agrinasRefNote is string && data.agrinasRefNote.size() <= 250))
+        && (!('agrinasProofCount' in data) || (data.agrinasProofCount is int && data.agrinasProofCount >= 0 && data.agrinasProofCount <= 3))
         && data.status in ['active', 'cancelled']
         && data.createdByName is string && data.createdByName.size() >= 1 && data.createdByName.size() <= 100
         && (!('cancelledByName' in data) || (data.cancelledByName is string && data.cancelledByName.size() >= 1 && data.cancelledByName.size() <= 100))
