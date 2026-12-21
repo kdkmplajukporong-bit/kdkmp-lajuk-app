@@ -426,7 +426,7 @@ export const LoginView: React.FC<LoginViewProps> = ({
                   type="text"
                   value={displayName}
                   onChange={(e) => setDisplayName(e.target.value)}
-                  placeholder="Contoh: Kasir Glagaharum"
+                  placeholder="Contoh: Kasir LAJUK"
                   maxLength={100}
                   className="w-full min-h-[44px] px-3.5 rounded-xl border border-slate-300 text-sm focus:outline-none focus:ring-2 focus:ring-red-500 focus:border-red-500"
                 />
@@ -599,7 +599,7 @@ export const EmailVerificationView: React.FC<EmailVerificationViewProps> = ({
         </div>
         <h2 className="text-lg font-bold text-slate-900">Verifikasi Email Diperlukan</h2>
         <p className="text-sm text-slate-600 mt-2 leading-relaxed">
-          Untuk keamanan data toko <span className="font-semibold text-slate-900">KDKMP GLAGAHARUM</span>,
+          Untuk keamanan data toko <span className="font-semibold text-slate-900">KDKMP LAJUK</span>,
           silakan klik link verifikasi yang telah dikirim ke{' '}
           <span className="font-semibold text-red-600">{user.email}</span>.
         </p>
