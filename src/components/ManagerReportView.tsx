@@ -396,7 +396,7 @@ export const ManagerReportView: React.FC<ManagerReportViewProps> = ({
       <div className="bg-white border border-slate-200 rounded-2xl p-4 sm:p-5 space-y-2 text-xs text-slate-600 leading-relaxed">
         <h3 className="text-sm font-bold text-slate-900">Isi File Excel (5 Sheet):</h3>
         <p>
-          1. <strong>Ringkasan Manager</strong> — Kop logo KDKMP Glagaharum, ringkasan 14 baris
+          1. <strong>Ringkasan Manager</strong> — Kop logo KDKMP Lajuk, ringkasan 14 baris
           (Total Omset, Total Ditransfer ke Agrinas, Selisih Belum Ditransfer, Hari Bukti Belum
           Ada, transaksi, barang masuk, nilai sisa stok harga jual, kas masuk/keluar/sisa kas),
           serta tempat tanda tangan <strong>Manager</strong> &amp; <strong>Ketua Pengurus</strong>.
