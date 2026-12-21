@@ -246,12 +246,12 @@ export const LoginView: React.FC<LoginViewProps> = ({
           <div className="w-24 h-24 sm:w-28 sm:h-28 mx-auto mb-3 flex items-center justify-center">
             <img
               src="/logo-kdkmp.png"
-              alt="Logo KDKMP Glagaharum"
+              alt="Logo KDKMP LAJUK"
               className="w-full h-full object-contain rounded-full shadow-md select-none"
               draggable={false}
             />
           </div>
-          <h1 className="text-xl font-extrabold tracking-tight">KDKMP GLAGAHARUM</h1>
+          <h1 className="text-xl font-extrabold tracking-tight">KDKMP LAJUK</h1>
           <p className="text-xs text-red-100 mt-1">Sistem Stok Barang &amp; Penjualan</p>
         </div>
 
