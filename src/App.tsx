@@ -520,7 +520,7 @@ function AppContent() {
                   <Store className="w-4 h-4" />
                 </div>
                 <span className="text-sm sm:text-base font-extrabold tracking-tight text-slate-900 whitespace-nowrap truncate">
-                  KDKMP GLAGAHARUM
+                  KDKMP LAJUK
                 </span>
               </div>
 
