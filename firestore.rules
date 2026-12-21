@@ -116,7 +116,9 @@ service cloud.firestore {
         && data.keys().hasOnly([
           'productId', 'productName', 'barcode', 'qty', 'stockSource',
           'hargaJual', 'hargaBeli', 'total', 'profit', 'note',
-          'cashierName', 'storeId', 'ownerId', 'createdAt', 'updatedAt'
+          'cashierName', 'saleDate', 'saleTime', 'inputDate', 'isBackdated',
+          'stockBefore', 'stockAfter', 'stockShortfall',
+          'storeId', 'ownerId', 'createdAt', 'updatedAt'
         ])
         && isValidId(data.productId)
         && data.productName is string && data.productName.size() >= 1 && data.productName.size() <= 150
@@ -129,6 +131,13 @@ service cloud.firestore {
         && data.profit is number && data.profit >= -100000000000 && data.profit <= 100000000000
         && data.note is string && data.note.size() <= 250
         && data.cashierName is string && data.cashierName.size() >= 1 && data.cashierName.size() <= 100
+        && (!('saleDate' in data) || (data.saleDate is string && data.saleDate.size() == 10 && data.saleDate.matches('^\\d{4}-\\d{2}-\\d{2}$')))
+        && (!('saleTime' in data) || (data.saleTime is string && data.saleTime.size() == 5 && data.saleTime.matches('^\\d{2}:\\d{2}$')))
+        && (!('inputDate' in data) || (data.inputDate is string && data.inputDate.size() == 10 && data.inputDate.matches('^\\d{4}-\\d{2}-\\d{2}$')))
+        && (!('isBackdated' in data) || data.isBackdated is bool)
+        && (!('stockBefore' in data) || (data.stockBefore is int && data.stockBefore >= 0 && data.stockBefore <= 10000000))
+        && (!('stockAfter' in data) || (data.stockAfter is int && data.stockAfter >= 0 && data.stockAfter <= 10000000))
+        && (!('stockShortfall' in data) || (data.stockShortfall is int && data.stockShortfall >= 0 && data.stockShortfall <= 10000000))
         && data.storeId is string && data.storeId == 'kdkmp-glagaharum'
         && isValidId(data.ownerId)
         && data.createdAt is timestamp
@@ -237,6 +246,8 @@ service cloud.firestore {
           'receiptDate', 'productId', 'productName', 'barcode', 'unit',
           'type', 'qtyChange', 'qtyAbs', 'stockBefore', 'stockAfter',
           'receiptId', 'receiptNumber', 'supplierName', 'createdByName',
+          'saleDate', 'saleTime', 'saleId', 'stockSource', 'isBackdated',
+          'stockShortfall', 'note',
           'storeId', 'ownerId', 'createdAt', 'updatedAt'
         ])
         && data.receiptDate is string && data.receiptDate.size() == 10 && data.receiptDate.matches('^\\d{4}-\\d{2}-\\d{2}$')
@@ -244,7 +255,7 @@ service cloud.firestore {
         && data.productName is string && data.productName.size() >= 1 && data.productName.size() <= 150
         && data.barcode is string && data.barcode.size() <= 64
         && data.unit is string && data.unit.size() >= 1 && data.unit.size() <= 30
-        && data.type in ['receipt', 'receipt_cancel']
+        && data.type in ['receipt', 'receipt_cancel', 'sale']
         && data.qtyChange is int && data.qtyChange >= -10000000 && data.qtyChange <= 10000000
         && data.qtyAbs is int && data.qtyAbs >= 1 && data.qtyAbs <= 10000000
         && data.stockBefore is int && data.stockBefore >= 0 && data.stockBefore <= 10000000
@@ -253,6 +264,13 @@ service cloud.firestore {
         && data.receiptNumber is string && data.receiptNumber.size() >= 1 && data.receiptNumber.size() <= 100
         && data.supplierName is string && data.supplierName.size() >= 1 && data.supplierName.size() <= 150
         && data.createdByName is string && data.createdByName.size() >= 1 && data.createdByName.size() <= 100
+        && (!('saleDate' in data) || (data.saleDate is string && data.saleDate.size() == 10 && data.saleDate.matches('^\\d{4}-\\d{2}-\\d{2}$')))
+        && (!('saleTime' in data) || (data.saleTime is string && data.saleTime.size() == 5 && data.saleTime.matches('^\\d{2}:\\d{2}$')))
+        && (!('saleId' in data) || isValidId(data.saleId))
+        && (!('stockSource' in data) || data.stockSource in ['display', 'gudang'])
+        && (!('isBackdated' in data) || data.isBackdated is bool)
+        && (!('stockShortfall' in data) || (data.stockShortfall is int && data.stockShortfall >= 0 && data.stockShortfall <= 10000000))
+        && (!('note' in data) || (data.note is string && data.note.size() <= 250))
         && data.storeId is string && data.storeId == 'kdkmp-glagaharum'
         && isValidId(data.ownerId)
         && data.createdAt is timestamp

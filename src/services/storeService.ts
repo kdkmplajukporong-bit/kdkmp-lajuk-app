@@ -7,6 +7,7 @@ import {
   limit,
   onSnapshot,
   query,
+  runTransaction,
   serverTimestamp,
   setDoc,
   updateDoc,
@@ -15,7 +16,12 @@ import {
 } from 'firebase/firestore';
 import { db } from '../firebase';
 import { handleFirestoreError, OperationType } from '../lib/firestoreError';
-import { makeSafeDocId } from '../lib/formatters';
+import {
+  getCurrentTimeInput,
+  getLocalDateInput,
+  getSaleDateString,
+  makeSafeDocId,
+} from '../lib/formatters';
 import { ImportedProductRow } from '../lib/excelUtils';
 import { ADMIN_EMAIL, Category, DEFAULT_CATEGORIES, Product, Sale, StockSource, STORE_ID } from '../types';
 
@@ -160,6 +166,12 @@ export function subscribeSales(
         ...(d.data() as Omit<Sale, 'id'>),
       }));
       list.sort((a, b) => {
+        const da = getSaleDateString(a);
+        const dbDate = getSaleDateString(b);
+        if (da !== dbDate) return dbDate.localeCompare(da);
+        const taStr = a.saleTime || '';
+        const tbStr = b.saleTime || '';
+        if (taStr !== tbStr) return tbStr.localeCompare(taStr);
         const ta = a.createdAt?.toMillis() ?? 0;
         const tb = b.createdAt?.toMillis() ?? 0;
         return tb - ta;
@@ -369,54 +381,144 @@ export async function importProductsBatch(
   }
 }
 
+export interface RecordSaleOptions {
+  saleDate?: string; // YYYY-MM-DD
+  saleTime?: string; // HH:mm
+  allowInsufficientStock?: boolean;
+}
+
 export async function recordSaleBatch(
   user: User,
   product: Product,
   qty: number,
   stockSource: StockSource,
-  note: string
+  note: string,
+  options?: RecordSaleOptions
 ): Promise<void> {
-  const safeQty = Math.max(1, Math.round(qty));
-  const available = stockSource === 'display' ? product.stokDisplay : product.stokGudang;
-  if (safeQty > available) {
-    throw new Error(
-      `Stok ${stockSource === 'display' ? 'Display' : 'Gudang'} tidak mencukupi (tersedia ${available}).`
-    );
+  const safeQty = Math.min(1000000, Math.max(1, Math.round(qty)));
+  const today = getLocalDateInput();
+  const saleDate =
+    options?.saleDate && /^\d{4}-\d{2}-\d{2}$/.test(options.saleDate)
+      ? options.saleDate
+      : today;
+
+  if (saleDate > today) {
+    throw new Error('Tanggal penjualan tidak boleh memilih tanggal masa depan / besok.');
   }
 
+  const rawTime = options?.saleTime?.trim() || getCurrentTimeInput();
+  const saleTime = /^\d{2}:\d{2}$/.test(rawTime) ? rawTime : getCurrentTimeInput();
+  const isBackdated = saleDate < today;
+  const allowInsufficientStock = options?.allowInsufficientStock === true;
+
   const saleId = makeSafeDocId('sls');
-  const total = safeQty * product.hargaJual;
-  const profit = safeQty * (product.hargaJual - product.hargaBeli);
+  const mutationId = makeSafeDocId('mut');
+  const cleanNote = note.trim().slice(0, 250);
   const cashierName = (user.displayName || user.email?.split('@')[0] || 'Petugas').slice(0, 100);
+  const productRef = doc(db, 'products', product.id);
+  const saleRef = doc(db, 'sales', saleId);
+  const mutationRef = doc(db, 'stockMutations', mutationId);
 
   try {
-    const batch = writeBatch(db);
-    batch.set(doc(db, 'sales', saleId), {
-      productId: product.id,
-      productName: product.name.slice(0, 150),
-      barcode: product.barcode.slice(0, 64),
-      qty: safeQty,
-      stockSource,
-      hargaJual: product.hargaJual,
-      hargaBeli: product.hargaBeli,
-      total,
-      profit,
-      note: note.trim().slice(0, 250),
-      cashierName,
-      storeId: STORE_ID,
-      ownerId: user.uid,
-      createdAt: serverTimestamp(),
-      updatedAt: serverTimestamp(),
-    });
+    await runTransaction(db, async (tx) => {
+      const prodSnap = await tx.get(productRef);
+      if (!prodSnap.exists()) {
+        throw new Error('Data barang tidak ditemukan di database.');
+      }
 
-    batch.update(doc(db, 'products', product.id), {
-      stokDisplay: stockSource === 'display' ? product.stokDisplay - safeQty : product.stokDisplay,
-      stokGudang: stockSource === 'gudang' ? product.stokGudang - safeQty : product.stokGudang,
-      updatedAt: serverTimestamp(),
-    });
+      const live = prodSnap.data() as Omit<Product, 'id'>;
+      const stockBefore =
+        stockSource === 'display' ? Number(live.stokDisplay || 0) : Number(live.stokGudang || 0);
 
-    await batch.commit();
+      if (safeQty > stockBefore && !allowInsufficientStock) {
+        throw new Error(
+          `Stok ${stockSource === 'display' ? 'Display' : 'Gudang'} saat ini tidak mencukupi (tersedia ${stockBefore}, dijual ${safeQty}).`
+        );
+      }
+
+      const stockShortfall = safeQty > stockBefore ? safeQty - stockBefore : 0;
+      const stockAfter = Math.max(0, stockBefore - safeQty);
+      const hargaJual = Number(live.hargaJual ?? product.hargaJual ?? 0);
+      const hargaBeli = Number(live.hargaBeli ?? product.hargaBeli ?? 0);
+      const total = safeQty * hargaJual;
+      const profit = safeQty * (hargaJual - hargaBeli);
+      const unit = (live.unit || product.unit || 'pcs').slice(0, 30);
+      const productName = (live.name || product.name).slice(0, 150);
+      const barcode = (live.barcode || product.barcode || '').slice(0, 64);
+
+      tx.set(saleRef, {
+        productId: product.id,
+        productName,
+        barcode,
+        qty: safeQty,
+        stockSource,
+        hargaJual,
+        hargaBeli,
+        total,
+        profit,
+        note: cleanNote,
+        cashierName,
+        saleDate,
+        saleTime,
+        inputDate: today,
+        isBackdated,
+        stockBefore,
+        stockAfter,
+        stockShortfall,
+        storeId: STORE_ID,
+        ownerId: user.uid,
+        createdAt: serverTimestamp(),
+        updatedAt: serverTimestamp(),
+      });
+
+      tx.update(productRef, {
+        stokDisplay: stockSource === 'display' ? stockAfter : Number(live.stokDisplay || 0),
+        stokGudang: stockSource === 'gudang' ? stockAfter : Number(live.stokGudang || 0),
+        updatedAt: serverTimestamp(),
+      });
+
+      const mutationNoteParts = [
+        isBackdated ? `Penjualan susulan tgl ${saleDate}` : `Penjualan tgl ${saleDate}`,
+        stockShortfall > 0 ? `kurang stok ${stockShortfall}` : '',
+        cleanNote,
+      ].filter(Boolean);
+
+      tx.set(mutationRef, {
+        receiptDate: saleDate,
+        saleDate,
+        saleTime,
+        saleId,
+        stockSource,
+        isBackdated,
+        stockShortfall,
+        note: mutationNoteParts.join(' · ').slice(0, 250),
+        productId: product.id,
+        productName,
+        barcode,
+        unit,
+        type: 'sale',
+        qtyChange: -safeQty,
+        qtyAbs: safeQty,
+        stockBefore,
+        stockAfter,
+        receiptId: saleId,
+        receiptNumber: isBackdated ? 'PENJUALAN-SUSULAN' : 'PENJUALAN',
+        supplierName: `Kasir (${stockSource === 'display' ? 'Display' : 'Gudang'})`,
+        createdByName: cashierName,
+        storeId: STORE_ID,
+        ownerId: user.uid,
+        createdAt: serverTimestamp(),
+        updatedAt: serverTimestamp(),
+      });
+    });
   } catch (error) {
+    if (error instanceof Error && (
+      error.message.includes('tidak mencukupi') ||
+      error.message.includes('masa depan') ||
+      error.message.includes('tidak ditemukan')
+    )) {
+      throw error;
+    }
     handleFirestoreError(error, OperationType.WRITE, `sales/${saleId}`);
   }
 }

@@ -9,7 +9,14 @@ import {
   TrendingUp,
   Warehouse,
 } from 'lucide-react';
-import { formatDateTime, formatNumber, formatRupiah, isTodayTimestamp } from '../lib/formatters';
+import {
+  formatDateShortId,
+  formatDateTime,
+  formatNumber,
+  formatRupiah,
+  getLocalDateInput,
+  getSaleDateString,
+} from '../lib/formatters';
 import { Product, Sale, TabId } from '../types';
 
 interface DashboardViewProps {
@@ -43,7 +50,8 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
       }
     }
 
-    const todaySales = sales.filter((s) => isTodayTimestamp(s.createdAt));
+    const todayStr = getLocalDateInput();
+    const todaySales = sales.filter((s) => getSaleDateString(s) === todayStr);
     const penjualanHariIni = todaySales.reduce((acc, s) => acc + s.total, 0);
 
     lowStockItems.sort(
@@ -278,7 +286,7 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
                     </p>
                     <p className="text-xs text-slate-500 mt-0.5 truncate tabular-nums">
                       {sale.qty} pcs · {sale.stockSource === 'display' ? 'Display' : 'Gudang'} ·{' '}
-                      {formatDateTime(sale.createdAt)}
+                      {sale.saleDate ? `${formatDateShortId(sale.saleDate)}${sale.saleTime ? ` ${sale.saleTime}` : ''}` : formatDateTime(sale.createdAt)}
                     </p>
                   </div>
                   <div className="text-right shrink-0">

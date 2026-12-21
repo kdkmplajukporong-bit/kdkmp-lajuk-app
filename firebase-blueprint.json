@@ -223,6 +223,36 @@
           "type": "string",
           "maxLength": 100
         },
+        "saleDate": {
+          "type": "string",
+          "minLength": 10,
+          "maxLength": 10,
+          "pattern": "^\\d{4}-\\d{2}-\\d{2}$"
+        },
+        "saleTime": {
+          "type": "string",
+          "minLength": 5,
+          "maxLength": 5,
+          "pattern": "^\\d{2}:\\d{2}$"
+        },
+        "inputDate": {
+          "type": "string",
+          "minLength": 10,
+          "maxLength": 10,
+          "pattern": "^\\d{4}-\\d{2}-\\d{2}$"
+        },
+        "isBackdated": {
+          "type": "boolean"
+        },
+        "stockBefore": {
+          "type": "integer"
+        },
+        "stockAfter": {
+          "type": "integer"
+        },
+        "stockShortfall": {
+          "type": "integer"
+        },
         "storeId": {
           "type": "string",
           "maxLength": 64,
@@ -391,7 +421,7 @@
         "productName": { "type": "string", "minLength": 1, "maxLength": 150 },
         "barcode": { "type": "string", "maxLength": 64 },
         "unit": { "type": "string", "minLength": 1, "maxLength": 30 },
-        "type": { "type": "string", "enum": ["receipt", "receipt_cancel"] },
+        "type": { "type": "string", "enum": ["receipt", "receipt_cancel", "sale"] },
         "qtyChange": { "type": "integer" },
         "qtyAbs": { "type": "integer" },
         "stockBefore": { "type": "integer" },
@@ -400,6 +430,13 @@
         "receiptNumber": { "type": "string", "minLength": 1, "maxLength": 100 },
         "supplierName": { "type": "string", "minLength": 1, "maxLength": 150 },
         "createdByName": { "type": "string", "minLength": 1, "maxLength": 100 },
+        "saleDate": { "type": "string", "minLength": 10, "maxLength": 10, "pattern": "^\\d{4}-\\d{2}-\\d{2}$" },
+        "saleTime": { "type": "string", "minLength": 5, "maxLength": 5, "pattern": "^\\d{2}:\\d{2}$" },
+        "saleId": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "stockSource": { "type": "string", "enum": ["display", "gudang"] },
+        "isBackdated": { "type": "boolean" },
+        "stockShortfall": { "type": "integer" },
+        "note": { "type": "string", "maxLength": 250 },
         "storeId": { "type": "string", "maxLength": 64, "pattern": "^[a-zA-Z0-9_\\-]+$" },
         "ownerId": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
         "createdAt": { "type": "string", "format": "date-time" },

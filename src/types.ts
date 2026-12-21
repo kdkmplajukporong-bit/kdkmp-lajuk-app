@@ -67,6 +67,13 @@ export interface Sale {
   profit: number;
   note: string;
   cashierName: string;
+  saleDate?: string; // YYYY-MM-DD (tanggal penjualan)
+  saleTime?: string; // HH:mm (opsional)
+  inputDate?: string; // YYYY-MM-DD (tanggal input asli)
+  isBackdated?: boolean;
+  stockBefore?: number;
+  stockAfter?: number;
+  stockShortfall?: number;
   storeId: string;
   ownerId: string;
   createdAt?: Timestamp;
@@ -153,7 +160,7 @@ export interface StockMutation {
   productName: string;
   barcode: string;
   unit: string;
-  type: 'receipt' | 'receipt_cancel';
+  type: 'receipt' | 'receipt_cancel' | 'sale';
   qtyChange: number;
   qtyAbs: number;
   stockBefore: number;
@@ -162,6 +169,13 @@ export interface StockMutation {
   receiptNumber: string;
   supplierName: string;
   createdByName: string;
+  saleDate?: string;
+  saleTime?: string;
+  saleId?: string;
+  stockSource?: StockSource;
+  isBackdated?: boolean;
+  stockShortfall?: number;
+  note?: string;
   storeId: string;
   ownerId: string;
   createdAt?: Timestamp;

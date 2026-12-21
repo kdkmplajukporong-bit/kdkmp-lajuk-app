@@ -38,6 +38,69 @@ export function isTodayTimestamp(ts?: Timestamp | null): boolean {
   );
 }
 
+export function getLocalDateInput(date: Date = new Date()): string {
+  const y = date.getFullYear();
+  const m = String(date.getMonth() + 1).padStart(2, '0');
+  const d = String(date.getDate()).padStart(2, '0');
+  return `${y}-${m}-${d}`;
+}
+
+export function getYesterdayDateInput(): string {
+  const d = new Date();
+  d.setDate(d.getDate() - 1);
+  return getLocalDateInput(d);
+}
+
+export function getCurrentTimeInput(): string {
+  const now = new Date();
+  const hh = String(now.getHours()).padStart(2, '0');
+  const mm = String(now.getMinutes()).padStart(2, '0');
+  return `${hh}:${mm}`;
+}
+
+export function formatDateShortId(dateStr: string): string {
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(dateStr)) return dateStr || '-';
+  const [y, m, d] = dateStr.split('-').map(Number);
+  const dt = new Date(y, m - 1, d);
+  return new Intl.DateTimeFormat('id-ID', {
+    day: '2-digit',
+    month: 'short',
+    year: 'numeric',
+  }).format(dt);
+}
+
+export function getTimestampLocalDate(ts?: Timestamp | null): string {
+  if (!ts) return '';
+  return getLocalDateInput(ts.toDate());
+}
+
+export function getSaleDateString(sale: { saleDate?: string; createdAt?: Timestamp }): string {
+  if (sale.saleDate && /^\d{4}-\d{2}-\d{2}$/.test(sale.saleDate)) {
+    return sale.saleDate;
+  }
+  return getTimestampLocalDate(sale.createdAt);
+}
+
+export function getSaleInputDateString(sale: { inputDate?: string; createdAt?: Timestamp }): string {
+  if (sale.inputDate && /^\d{4}-\d{2}-\d{2}$/.test(sale.inputDate)) {
+    return sale.inputDate;
+  }
+  return getTimestampLocalDate(sale.createdAt);
+}
+
+export function isBackdatedSale(sale: {
+  isBackdated?: boolean;
+  saleDate?: string;
+  inputDate?: string;
+  createdAt?: Timestamp;
+}): boolean {
+  if (sale.isBackdated === true) return true;
+  if (!sale.saleDate) return false;
+  const inputDate = getSaleInputDateString(sale);
+  if (!inputDate) return false;
+  return sale.saleDate < inputDate;
+}
+
 export function generateEan13Barcode(): string {
   // Indonesian retail prefix 899 + 9 random digits + EAN-13 check digit
   const prefix = '899';

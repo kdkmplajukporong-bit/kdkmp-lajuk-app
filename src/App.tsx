@@ -38,6 +38,7 @@ import {
   importProductsBatch,
   ProductInput,
   recordSaleBatch,
+  RecordSaleOptions,
   subscribeCategories,
   subscribeProducts,
   subscribeSales,
@@ -45,7 +46,7 @@ import {
   updateProduct,
 } from './services/storeService';
 import { subscribeGoodsReceipts } from './services/goodsReceiptService';
-import { Category, GoodsReceipt, Product, Sale, StockSource, TabId, ToastMessage } from './types';
+import { ADMIN_EMAIL, Category, GoodsReceipt, Product, Sale, StockSource, TabId, ToastMessage } from './types';
 
 function AppContent() {
   const [authReady, setAuthReady] = useState(false);
@@ -224,10 +225,11 @@ function AppContent() {
     product: Product,
     qty: number,
     stockSource: StockSource,
-    note: string
+    note: string,
+    options?: RecordSaleOptions
   ) => {
     if (!user) return;
-    await recordSaleBatch(user, product, qty, stockSource, note);
+    await recordSaleBatch(user, product, qty, stockSource, note, options);
   };
 
   const handleDeleteSale = async (sale: Sale) => {
@@ -376,6 +378,7 @@ function AppContent() {
                   <SalesView
                     products={products}
                     sales={sales}
+                    isAdmin={user.email === ADMIN_EMAIL && user.emailVerified}
                     onRecordSale={handleRecordSale}
                     onDeleteSale={handleDeleteSale}
                     onOpenScanner={openScanner}
