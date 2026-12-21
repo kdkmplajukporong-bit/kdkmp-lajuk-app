@@ -88,7 +88,7 @@ export function getSaleTimeLabel(sale: Sale): string {
 
 export function buildMonthlyExcelFilename(month: number, year: number): string {
   const monthName = MONTH_NAMES_ID[Math.max(0, Math.min(11, month - 1))] || 'Bulan';
-  return `Rekap-Penjualan-KDKMP-Glagaharum-${monthName}-${year}.xlsx`;
+  return `Rekap-Penjualan-KDKMP-Lajuk-${monthName}-${year}.xlsx`;
 }
 
 export function buildMonthlySalesReport(
@@ -496,7 +496,7 @@ export async function buildMonthlySalesWorkbook(
   styleTitleBlock(
     wsDetail,
     'H',
-    'Detail Transaksi - KDKMP Glagaharum',
+    'Detail Transaksi - KDKMP Lajuk',
     `Periode: ${report.periodLabel}`
   );
   styleHeaderRow(wsDetail.getRow(4), [
