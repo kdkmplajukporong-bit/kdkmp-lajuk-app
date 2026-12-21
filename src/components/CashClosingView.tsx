@@ -43,6 +43,8 @@ import { CashClosingDetailModal } from './CashClosingDetailModal';
 interface CashClosingViewProps {
   user: User;
   isStoreAuthorized: boolean;
+  isReadOnly?: boolean;
+  canExport?: boolean;
   sales: Sale[];
   cashClosings: CashClosing[];
   onNotify: (type: 'success' | 'error' | 'info', message: string) => void;
@@ -65,6 +67,8 @@ function createExpenseRow(): DraftExpense {
 export const CashClosingView: React.FC<CashClosingViewProps> = ({
   user,
   isStoreAuthorized,
+  isReadOnly = false,
+  canExport = true,
   sales,
   cashClosings,
   onNotify,
@@ -73,7 +77,15 @@ export const CashClosingView: React.FC<CashClosingViewProps> = ({
   const yesterdayStr = getYesterdayDateInput();
   const cashierDisplay = (user.displayName || user.email?.split('@')[0] || 'Petugas').slice(0, 100);
 
-  const [subTab, setSubTab] = useState<'create' | 'history'>('create');
+  const [subTab, setSubTab] = useState<'create' | 'history'>(
+    isReadOnly ? 'history' : 'create'
+  );
+
+  React.useEffect(() => {
+    if (isReadOnly && subTab === 'create') {
+      setSubTab('history');
+    }
+  }, [isReadOnly, subTab]);
 
   // === Tab 1: Form State ===
   const [closingDate, setClosingDate] = useState(todayStr);
@@ -336,36 +348,43 @@ export const CashClosingView: React.FC<CashClosingViewProps> = ({
           </span>
         </div>
 
-        <div className="grid grid-cols-2 gap-1.5 p-1 bg-slate-100 rounded-xl">
-          <button
-            type="button"
-            onClick={() => setSubTab('create')}
-            className={`min-h-[42px] px-3 rounded-lg text-xs sm:text-sm font-bold inline-flex items-center justify-center gap-1.5 transition-colors ${
-              subTab === 'create'
-                ? 'bg-red-600 text-white shadow-xs'
-                : 'text-slate-600 hover:text-slate-900'
-            }`}
-          >
-            <Plus className="w-4 h-4" />
-            Buat Tutup Kas
-          </button>
-          <button
-            type="button"
-            onClick={() => setSubTab('history')}
-            className={`min-h-[42px] px-3 rounded-lg text-xs sm:text-sm font-bold inline-flex items-center justify-center gap-1.5 transition-colors ${
-              subTab === 'history'
-                ? 'bg-red-600 text-white shadow-xs'
-                : 'text-slate-600 hover:text-slate-900'
-            }`}
-          >
-            <History className="w-4 h-4" />
-            Riwayat Tutup Kas
-          </button>
-        </div>
+        {isReadOnly ? (
+          <div className="rounded-xl bg-amber-50 border border-amber-300 px-3.5 py-2.5 text-xs font-semibold text-amber-950">
+            Mode Peninjau — Anda hanya dapat melihat riwayat tutup kas dan foto struk kas harian
+            tanpa dapat menambah atau membatalkan laporan.
+          </div>
+        ) : (
+          <div className="grid grid-cols-2 gap-1.5 p-1 bg-slate-100 rounded-xl">
+            <button
+              type="button"
+              onClick={() => setSubTab('create')}
+              className={`min-h-[42px] px-3 rounded-lg text-xs sm:text-sm font-bold inline-flex items-center justify-center gap-1.5 transition-colors ${
+                subTab === 'create'
+                  ? 'bg-red-600 text-white shadow-xs'
+                  : 'text-slate-600 hover:text-slate-900'
+              }`}
+            >
+              <Plus className="w-4 h-4" />
+              Buat Tutup Kas
+            </button>
+            <button
+              type="button"
+              onClick={() => setSubTab('history')}
+              className={`min-h-[42px] px-3 rounded-lg text-xs sm:text-sm font-bold inline-flex items-center justify-center gap-1.5 transition-colors ${
+                subTab === 'history'
+                  ? 'bg-red-600 text-white shadow-xs'
+                  : 'text-slate-600 hover:text-slate-900'
+              }`}
+            >
+              <History className="w-4 h-4" />
+              Riwayat Tutup Kas
+            </button>
+          </div>
+        )}
       </section>
 
       {/* === TAB 1: BUAT TUTUP KAS === */}
-      {subTab === 'create' && (
+      {!isReadOnly && subTab === 'create' && (
         <form onSubmit={handleSubmit} className="space-y-4">
           {/* 1 & 2. Tanggal Kas & Shift */}
           <section className="bg-white border border-slate-200 rounded-2xl p-4 sm:p-5 space-y-4">
@@ -1032,6 +1051,8 @@ export const CashClosingView: React.FC<CashClosingViewProps> = ({
       <CashClosingDetailModal
         user={user}
         isStoreAuthorized={isStoreAuthorized}
+        isReadOnly={isReadOnly}
+        canExport={canExport}
         closing={selectedClosing}
         onClose={() => setSelectedClosing(null)}
         onNotify={onNotify}

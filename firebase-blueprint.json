@@ -21,7 +21,7 @@
         },
         "role": {
           "type": "string",
-          "enum": ["staff", "admin"]
+          "enum": ["staff", "admin", "viewer"]
         },
         "createdAt": {
           "type": "string",
@@ -63,6 +63,51 @@
         }
       },
       "required": ["uid", "label", "addedBy", "createdAt", "updatedAt"]
+    },
+    "AccountRole": {
+      "title": "AccountRole",
+      "description": "Admin-managed role and active access state for Peninjau (viewer) and Kasir (staff) accounts",
+      "type": "object",
+      "properties": {
+        "uid": {
+          "type": "string",
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "email": {
+          "type": "string",
+          "format": "email",
+          "maxLength": 150
+        },
+        "displayName": {
+          "type": "string",
+          "maxLength": 100
+        },
+        "role": {
+          "type": "string",
+          "enum": ["viewer", "staff"]
+        },
+        "active": {
+          "type": "boolean"
+        },
+        "allowExport": {
+          "type": "boolean"
+        },
+        "createdBy": {
+          "type": "string",
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": ["uid", "email", "displayName", "role", "active", "allowExport", "createdBy", "createdAt", "updatedAt"]
     },
     "Category": {
       "title": "Category",
@@ -592,6 +637,10 @@
     "/storeMembers/{memberUid}": {
       "schema": { "$ref": "#/entities/StoreMember" },
       "description": "Authorized store members granted shared access to kdkmp-glagaharum data"
+    },
+    "/accountRoles/{accountUid}": {
+      "schema": { "$ref": "#/entities/AccountRole" },
+      "description": "Admin-managed Peninjau (viewer) and Kasir (staff) access roles with active status and export flag"
     },
     "/categories/{categoryId}": {
       "schema": { "$ref": "#/entities/Category" },

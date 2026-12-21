@@ -13,6 +13,8 @@ import {
 import { AlertCircle, CheckCircle2, Eye, EyeOff, Lock, LogOut, Mail, RefreshCw, ShieldCheck, Store } from 'lucide-react';
 import { isEmailAllowed, UNAUTHORIZED_EMAIL_MESSAGE } from '../config/allowedEmails';
 import { auth, firebaseProjectId } from '../firebase';
+import { DEACTIVATED_ACCOUNT_MESSAGE, getMyAccountAccess } from '../services/accountService';
+import { ADMIN_EMAIL } from '../types';
 
 interface LoginViewProps {
   externalError?: string | null;
@@ -76,10 +78,24 @@ export const LoginView: React.FC<LoginViewProps> = ({
     try {
       if (mode === 'login') {
         const cred = await signInWithEmailAndPassword(auth, email.trim(), password);
-        if (!isEmailAllowed(cred.user.email)) {
-          await signOut(auth);
-          setErrorMsg(UNAUTHORIZED_EMAIL_MESSAGE);
-          return;
+        const isAdminEmail = cred.user.email?.trim().toLowerCase() === ADMIN_EMAIL;
+        if (!isAdminEmail) {
+          let access = null;
+          try {
+            access = await getMyAccountAccess(cred.user);
+          } catch {
+            access = null;
+          }
+          if (access && !access.active) {
+            await signOut(auth);
+            setErrorMsg(DEACTIVATED_ACCOUNT_MESSAGE);
+            return;
+          }
+          if (!isEmailAllowed(cred.user.email) && !access) {
+            await signOut(auth);
+            setErrorMsg(UNAUTHORIZED_EMAIL_MESSAGE);
+            return;
+          }
         }
         onNotify('success', 'Berhasil masuk ke akun.');
       } else {
@@ -109,10 +125,24 @@ export const LoginView: React.FC<LoginViewProps> = ({
     try {
       const provider = new GoogleAuthProvider();
       const cred = await signInWithPopup(auth, provider);
-      if (!isEmailAllowed(cred.user.email)) {
-        await signOut(auth);
-        setErrorMsg(UNAUTHORIZED_EMAIL_MESSAGE);
-        return;
+      const isAdminEmail = cred.user.email?.trim().toLowerCase() === ADMIN_EMAIL;
+      if (!isAdminEmail) {
+        let access = null;
+        try {
+          access = await getMyAccountAccess(cred.user);
+        } catch {
+          access = null;
+        }
+        if (access && !access.active) {
+          await signOut(auth);
+          setErrorMsg(DEACTIVATED_ACCOUNT_MESSAGE);
+          return;
+        }
+        if (!isEmailAllowed(cred.user.email) && !access) {
+          await signOut(auth);
+          setErrorMsg(UNAUTHORIZED_EMAIL_MESSAGE);
+          return;
+        }
       }
       onNotify('success', 'Berhasil masuk dengan akun Google.');
     } catch (err) {

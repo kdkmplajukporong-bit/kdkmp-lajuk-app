@@ -30,6 +30,7 @@ interface SalesViewProps {
   sales: Sale[];
   cashClosings?: CashClosing[];
   isAdmin: boolean;
+  isReadOnly?: boolean;
   onRecordSale: (
     product: Product,
     qty: number,
@@ -49,6 +50,7 @@ export const SalesView: React.FC<SalesViewProps> = ({
   sales,
   cashClosings = [],
   isAdmin,
+  isReadOnly = false,
   onRecordSale,
   onDeleteSale,
   onOpenScanner,
@@ -317,6 +319,23 @@ export const SalesView: React.FC<SalesViewProps> = ({
   return (
     <div className="space-y-4 pb-6">
       {/* === FORM PENCATATAN PENJUALAN (VERSI AWAL) === */}
+      {isReadOnly ? (
+        <section className="bg-amber-50 border border-amber-300 rounded-2xl p-4 sm:p-5 flex items-start gap-3">
+          <div className="w-9 h-9 rounded-xl bg-amber-200 text-amber-900 flex items-center justify-center shrink-0">
+            <ShoppingBag className="w-5 h-5" />
+          </div>
+          <div>
+            <h2 className="text-sm sm:text-base font-bold text-amber-950">
+              Riwayat &amp; Laporan Penjualan (Mode Peninjau)
+            </h2>
+            <p className="text-xs text-amber-900 mt-0.5 leading-relaxed">
+              Pencatatan transaksi penjualan baru dan penghapusan riwayat dinonaktifkan untuk akun
+              Peninjau. Anda tetap bisa melihat seluruh transaksi serta memakai filter tanggal di
+              bawah ini.
+            </p>
+          </div>
+        </section>
+      ) : (
       <section className="bg-white border border-slate-200 rounded-2xl p-4 sm:p-5 space-y-4">
         <div className="flex items-center gap-2.5">
           <div className="w-9 h-9 rounded-xl bg-red-50 text-red-600 flex items-center justify-center shrink-0">
@@ -651,6 +670,7 @@ export const SalesView: React.FC<SalesViewProps> = ({
           </button>
         </form>
       </section>
+      )}
 
       {/* === RIWAYAT & LAPORAN PENJUALAN === */}
       <section className="bg-white border border-slate-200 rounded-2xl overflow-hidden">
@@ -794,14 +814,16 @@ export const SalesView: React.FC<SalesViewProps> = ({
                         Laba {formatRupiah(sale.profit)}
                       </p>
                     </div>
-                    <button
-                      type="button"
-                      onClick={() => setConfirmDelete(sale)}
-                      aria-label="Hapus riwayat penjualan"
-                      className="min-w-[40px] min-h-[40px] rounded-xl text-slate-400 hover:text-red-600 hover:bg-red-50 flex items-center justify-center"
-                    >
-                      <Trash2 className="w-4 h-4" />
-                    </button>
+                    {!isReadOnly && (
+                      <button
+                        type="button"
+                        onClick={() => setConfirmDelete(sale)}
+                        aria-label="Hapus riwayat penjualan"
+                        className="min-w-[40px] min-h-[40px] rounded-xl text-slate-400 hover:text-red-600 hover:bg-red-50 flex items-center justify-center"
+                      >
+                        <Trash2 className="w-4 h-4" />
+                      </button>
+                    )}
                   </div>
                 </div>
               );

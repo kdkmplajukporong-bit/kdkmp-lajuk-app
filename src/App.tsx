@@ -3,6 +3,7 @@ import { onAuthStateChanged, signOut, User } from 'firebase/auth';
 import {
   CheckCircle2,
   ClipboardCheck,
+  Eye,
   Info,
   Layers,
   LayoutDashboard,
@@ -47,13 +48,31 @@ import {
   updateCategory,
   updateProduct,
 } from './services/storeService';
+import {
+  DEACTIVATED_ACCOUNT_MESSAGE,
+  getMyAccountAccess,
+  subscribeMyAccountAccess,
+} from './services/accountService';
 import { subscribeCashClosings } from './services/cashClosingService';
 import { subscribeGoodsReceipts } from './services/goodsReceiptService';
-import { ADMIN_EMAIL, CashClosing, Category, GoodsReceipt, Product, Sale, StockSource, TabId, ToastMessage } from './types';
+import {
+  AccountAccess,
+  ADMIN_EMAIL,
+  CashClosing,
+  Category,
+  GoodsReceipt,
+  Product,
+  Sale,
+  StockSource,
+  TabId,
+  ToastMessage,
+  UserRole,
+} from './types';
 
 function AppContent() {
   const [authReady, setAuthReady] = useState(false);
   const [user, setUser] = useState<User | null>(null);
+  const [accountAccess, setAccountAccess] = useState<AccountAccess | null>(null);
   const [accessDeniedMessage, setAccessDeniedMessage] = useState<string | null>(null);
   const [isStoreAuthorized, setIsStoreAuthorized] = useState(false);
   const [verificationTick, setVerificationTick] = useState(0);
@@ -93,11 +112,51 @@ function AppContent() {
     []
   );
 
+  const isAdmin = Boolean(
+    user && user.email?.trim().toLowerCase() === ADMIN_EMAIL && user.emailVerified
+  );
+  const isViewer = Boolean(user && !isAdmin && accountAccess?.role === 'viewer');
+  const userRole: UserRole = isAdmin ? 'admin' : isViewer ? 'viewer' : 'staff';
+  const canExport = !isViewer || Boolean(accountAccess?.allowExport);
+  const hasAllowedAccess = Boolean(
+    user && (isEmailAllowed(user.email) || (accountAccess && accountAccess.active))
+  );
+  const needsEmailVerification = Boolean(user && !isViewer && !user.emailVerified);
+
   useEffect(() => {
+    let active = true;
     const unsub = onAuthStateChanged(auth, async (currentUser) => {
-      if (currentUser && !isEmailAllowed(currentUser.email)) {
-        setAccessDeniedMessage(UNAUTHORIZED_EMAIL_MESSAGE);
+      if (!currentUser) {
+        if (!active) return;
         setUser(null);
+        setAccountAccess(null);
+        setAuthReady(true);
+        return;
+      }
+
+      const isAdminEmail = currentUser.email?.trim().toLowerCase() === ADMIN_EMAIL;
+      if (isAdminEmail) {
+        if (!active) return;
+        setAccessDeniedMessage(null);
+        setAccountAccess(null);
+        setUser(currentUser);
+        setAuthReady(true);
+        return;
+      }
+
+      let access: AccountAccess | null = null;
+      try {
+        access = await getMyAccountAccess(currentUser);
+      } catch {
+        access = null;
+      }
+
+      if (!active) return;
+
+      if (access && !access.active) {
+        setAccessDeniedMessage(DEACTIVATED_ACCOUNT_MESSAGE);
+        setUser(null);
+        setAccountAccess(null);
         setAuthReady(true);
         try {
           await signOut(auth);
@@ -106,17 +165,64 @@ function AppContent() {
         }
         return;
       }
-      if (currentUser && isEmailAllowed(currentUser.email)) {
-        setAccessDeniedMessage(null);
+
+      if (!isEmailAllowed(currentUser.email) && !access) {
+        setAccessDeniedMessage(UNAUTHORIZED_EMAIL_MESSAGE);
+        setUser(null);
+        setAccountAccess(null);
+        setAuthReady(true);
+        try {
+          await signOut(auth);
+        } catch {
+          // Ignore signOut errors
+        }
+        return;
       }
+
+      setAccessDeniedMessage(null);
+      setAccountAccess(access);
       setUser(currentUser);
       setAuthReady(true);
     });
-    return unsub;
+    return () => {
+      active = false;
+      unsub();
+    };
   }, []);
 
+  // Pantau perubahan role / penonaktifan akun secara real-time
   useEffect(() => {
-    if (!authReady || !user || !isEmailAllowed(user.email) || !user.emailVerified) {
+    if (!authReady || !user || isAdmin) return;
+    const unsub = subscribeMyAccountAccess(user.uid, async (latest) => {
+      if (latest && !latest.active) {
+        setAccessDeniedMessage(DEACTIVATED_ACCOUNT_MESSAGE);
+        setAccountAccess(null);
+        setUser(null);
+        try {
+          await signOut(auth);
+        } catch {
+          // Ignore signOut errors
+        }
+        return;
+      }
+      if (!latest && !isEmailAllowed(user.email)) {
+        setAccessDeniedMessage(DEACTIVATED_ACCOUNT_MESSAGE);
+        setAccountAccess(null);
+        setUser(null);
+        try {
+          await signOut(auth);
+        } catch {
+          // Ignore signOut errors
+        }
+        return;
+      }
+      setAccountAccess(latest);
+    });
+    return unsub;
+  }, [authReady, user, isAdmin]);
+
+  useEffect(() => {
+    if (!authReady || !user || !hasAllowedAccess || needsEmailVerification) {
       setProducts([]);
       setCategories([]);
       setSales([]);
@@ -136,8 +242,14 @@ function AppContent() {
     const init = async () => {
       setDataLoading(true);
       try {
-        await ensureUserProfileAndCategories(user);
-        const authorized = await checkIsStoreAuthorized(user);
+        let authorized = false;
+        if (isViewer) {
+          // Peninjau aktif boleh membaca seluruh data toko, tanpa pernah menulis profil/kategori
+          authorized = true;
+        } else {
+          await ensureUserProfileAndCategories(user);
+          authorized = await checkIsStoreAuthorized(user);
+        }
         if (cancelled) return;
         setIsStoreAuthorized(authorized);
 
@@ -191,15 +303,23 @@ function AppContent() {
       unsubReceipts?.();
       unsubCashClosings?.();
     };
-  }, [authReady, user, verificationTick]);
+  }, [authReady, user, hasAllowedAccess, needsEmailVerification, isViewer, verificationTick]);
 
   const openScanner = useCallback((onDetected: (code: string) => void) => {
     setScannerCallback(() => onDetected);
     setScannerOpen(true);
   }, []);
 
+  const guardWrite = () => {
+    if (isViewer) {
+      notify('error', 'Mode Peninjau — hanya bisa melihat, tidak bisa mengubah data.');
+      return false;
+    }
+    return true;
+  };
+
   const handleSaveProduct = async (data: ProductInput, productId?: string) => {
-    if (!user) return;
+    if (!user || !guardWrite()) return;
     if (productId) {
       await updateProduct(productId, data);
       notify('success', `Barang "${data.name}" diperbarui.`);
@@ -210,16 +330,17 @@ function AppContent() {
   };
 
   const handleDeleteProduct = async (product: Product) => {
+    if (!guardWrite()) return;
     await deleteProduct(product.id);
   };
 
   const handleImportExcel = async (rows: ImportedProductRow[]) => {
-    if (!user) return { created: 0, updated: 0 };
+    if (!user || !guardWrite()) return { created: 0, updated: 0 };
     return importProductsBatch(user, rows, products, categories);
   };
 
   const handleCreateCategory = async (data: { name: string; description: string }) => {
-    if (!user) return;
+    if (!user || !guardWrite()) return;
     await createCategory(user, data);
   };
 
@@ -227,10 +348,12 @@ function AppContent() {
     id: string,
     data: { name: string; description: string }
   ) => {
+    if (!guardWrite()) return;
     await updateCategory(id, data);
   };
 
   const handleDeleteCategory = async (id: string) => {
+    if (!guardWrite()) return;
     await deleteCategory(id);
   };
 
@@ -241,11 +364,12 @@ function AppContent() {
     note: string,
     options?: RecordSaleOptions
   ) => {
-    if (!user) return;
+    if (!user || !guardWrite()) return;
     await recordSaleBatch(user, product, qty, stockSource, note, options);
   };
 
   const handleDeleteSale = async (sale: Sale) => {
+    if (!guardWrite()) return;
     await deleteSale(sale.id);
   };
 
@@ -288,13 +412,13 @@ function AppContent() {
         ))}
       </div>
 
-      {!user || !isEmailAllowed(user.email) ? (
+      {!user || !hasAllowedAccess ? (
         <LoginView
           externalError={accessDeniedMessage}
           onClearExternalError={() => setAccessDeniedMessage(null)}
           onNotify={notify}
         />
-      ) : !user.emailVerified ? (
+      ) : needsEmailVerification ? (
         <EmailVerificationView
           user={user}
           onVerified={() => setVerificationTick((v) => v + 1)}
@@ -303,8 +427,8 @@ function AppContent() {
       ) : (
         <div className="min-h-screen bg-slate-50 pb-24">
           {/* Mobile-First Top App Bar (Red & White) */}
-          <header className="sticky top-0 z-30 h-[52px] bg-white/95 backdrop-blur-md border-b border-slate-200 no-print">
-            <div className="max-w-6xl mx-auto h-full px-4 flex items-center justify-between gap-4">
+          <header className="sticky top-0 z-30 bg-white/95 backdrop-blur-md border-b border-slate-200 no-print">
+            <div className="max-w-6xl mx-auto h-[52px] px-4 flex items-center justify-between gap-4">
               <div className="flex items-center gap-2.5 min-w-0">
                 <div className="w-8 h-8 rounded-xl bg-red-600 text-white flex items-center justify-center shrink-0">
                   <Store className="w-4 h-4" />
@@ -321,13 +445,28 @@ function AppContent() {
                   onClick={() => setAccountOpen(true)}
                   className="min-h-[40px] px-2.5 rounded-xl hover:bg-slate-100 text-slate-700 inline-flex items-center gap-2 shrink-0"
                 >
+                  {isViewer && (
+                    <span className="px-2 py-0.5 rounded-md bg-amber-100 border border-amber-300 text-amber-900 text-[10px] font-extrabold uppercase tracking-wide">
+                      Peninjau
+                    </span>
+                  )}
                   <span className="hidden sm:inline text-xs font-semibold text-slate-600 max-w-[160px] truncate">
-                    {user.displayName || user.email}
+                    {accountAccess?.displayName || user.displayName || user.email}
                   </span>
-                  <UserCircle2 className="w-6 h-6 text-red-600" />
+                  <UserCircle2 className={`w-6 h-6 ${isViewer ? 'text-amber-600' : 'text-red-600'}`} />
                 </button>
               </div>
             </div>
+
+            {isViewer && (
+              <div
+                role="status"
+                className="w-full bg-amber-400 border-t border-amber-500/40 text-amber-950 px-4 py-2 text-center text-xs sm:text-sm font-extrabold flex items-center justify-center gap-2"
+              >
+                <Eye className="w-4 h-4 shrink-0" />
+                <span>Mode Peninjau - Hanya bisa melihat, tidak bisa mengubah data</span>
+              </div>
+            )}
           </header>
 
           {/* Main Content Container */}
@@ -344,12 +483,15 @@ function AppContent() {
                   <DashboardView
                     products={products}
                     sales={sales}
+                    isReadOnly={isViewer}
                     onNavigate={setActiveTab}
                     onAddProduct={() => {
+                      if (!guardWrite()) return;
                       setEditingProduct(null);
                       setProductModalOpen(true);
                     }}
                     onEditProduct={(product) => {
+                      if (!guardWrite()) return;
                       setEditingProduct(product);
                       setProductModalOpen(true);
                     }}
@@ -360,18 +502,28 @@ function AppContent() {
                   <ProductsView
                     products={products}
                     categories={categories}
+                    isReadOnly={isViewer}
+                    canExport={canExport}
                     onAddProduct={() => {
+                      if (!guardWrite()) return;
                       setEditingProduct(null);
                       setProductModalOpen(true);
                     }}
                     onEditProduct={(product) => {
+                      if (!guardWrite()) return;
                       setEditingProduct(product);
                       setProductModalOpen(true);
                     }}
                     onDeleteProduct={handleDeleteProduct}
                     onImportExcel={handleImportExcel}
                     onOpenScanner={openScanner}
-                    onOpenBarcodePrint={() => setPrintModalOpen(true)}
+                    onOpenBarcodePrint={() => {
+                      if (!canExport) {
+                        notify('error', 'Akun Peninjau tidak diizinkan mencetak / mengekspor data.');
+                        return;
+                      }
+                      setPrintModalOpen(true);
+                    }}
                     onNotify={notify}
                   />
                 )}
@@ -380,6 +532,7 @@ function AppContent() {
                   <CategoriesView
                     categories={categories}
                     products={products}
+                    isReadOnly={isViewer}
                     onCreateCategory={handleCreateCategory}
                     onUpdateCategory={handleUpdateCategory}
                     onDeleteCategory={handleDeleteCategory}
@@ -392,7 +545,8 @@ function AppContent() {
                     products={products}
                     sales={sales}
                     cashClosings={cashClosings}
-                    isAdmin={user.email === ADMIN_EMAIL && user.emailVerified}
+                    isAdmin={isAdmin}
+                    isReadOnly={isViewer}
                     onRecordSale={handleRecordSale}
                     onDeleteSale={handleDeleteSale}
                     onOpenScanner={openScanner}
@@ -404,6 +558,8 @@ function AppContent() {
                   <GoodsReceiptView
                     user={user}
                     isStoreAuthorized={isStoreAuthorized}
+                    isReadOnly={isViewer}
+                    canExport={canExport}
                     products={products}
                     categories={categories}
                     receipts={receipts}
@@ -415,6 +571,8 @@ function AppContent() {
                   <CashClosingView
                     user={user}
                     isStoreAuthorized={isStoreAuthorized}
+                    isReadOnly={isViewer}
+                    canExport={canExport}
                     sales={sales}
                     cashClosings={cashClosings}
                     onNotify={notify}
@@ -469,23 +627,27 @@ function AppContent() {
           </nav>
 
           {/* Modals */}
-          <ProductFormModal
-            open={productModalOpen}
-            editingProduct={editingProduct}
-            categories={categories}
-            onClose={() => {
-              setProductModalOpen(false);
-              setEditingProduct(null);
-            }}
-            onSave={handleSaveProduct}
-            onOpenScanner={openScanner}
-          />
+          {!isViewer && (
+            <ProductFormModal
+              open={productModalOpen}
+              editingProduct={editingProduct}
+              categories={categories}
+              onClose={() => {
+                setProductModalOpen(false);
+                setEditingProduct(null);
+              }}
+              onSave={handleSaveProduct}
+              onOpenScanner={openScanner}
+            />
+          )}
 
-          <BarcodePrintModal
-            open={printModalOpen}
-            products={products}
-            onClose={() => setPrintModalOpen(false)}
-          />
+          {canExport && (
+            <BarcodePrintModal
+              open={printModalOpen}
+              products={products}
+              onClose={() => setPrintModalOpen(false)}
+            />
+          )}
 
           <BarcodeScannerModal
             open={scannerOpen}
@@ -503,6 +665,8 @@ function AppContent() {
           <AccountModal
             open={accountOpen}
             user={user}
+            userRole={userRole}
+            accountAccess={accountAccess}
             onClose={() => setAccountOpen(false)}
             onNotify={notify}
           />

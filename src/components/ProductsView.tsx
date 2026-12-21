@@ -23,6 +23,8 @@ import { Category, Product } from '../types';
 interface ProductsViewProps {
   products: Product[];
   categories: Category[];
+  isReadOnly?: boolean;
+  canExport?: boolean;
   onAddProduct: () => void;
   onEditProduct: (product: Product) => void;
   onDeleteProduct: (product: Product) => Promise<void>;
@@ -45,6 +47,8 @@ const PINNED_CATEGORIES = [
 export const ProductsView: React.FC<ProductsViewProps> = ({
   products,
   categories,
+  isReadOnly = false,
+  canExport = true,
   onAddProduct,
   onEditProduct,
   onDeleteProduct,
@@ -155,55 +159,69 @@ export const ProductsView: React.FC<ProductsViewProps> = ({
   return (
     <div className="space-y-4">
       {/* Action Bar: Tambah Barang + Excel & Barcode Tools */}
-      <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-2.5">
-        <button
-          type="button"
-          onClick={onAddProduct}
-          className="w-full sm:w-auto min-h-[48px] px-5 bg-red-600 hover:bg-red-700 text-white text-sm font-bold rounded-xl inline-flex items-center justify-center gap-2 shadow-xs transition-colors whitespace-nowrap shrink-0"
-        >
-          <Plus className="w-5 h-5" />
-          Tambah Barang
-        </button>
+      {(!isReadOnly || canExport) && (
+        <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-2.5">
+          {!isReadOnly ? (
+            <button
+              type="button"
+              onClick={onAddProduct}
+              className="w-full sm:w-auto min-h-[48px] px-5 bg-red-600 hover:bg-red-700 text-white text-sm font-bold rounded-xl inline-flex items-center justify-center gap-2 shadow-xs transition-colors whitespace-nowrap shrink-0"
+            >
+              <Plus className="w-5 h-5" />
+              Tambah Barang
+            </button>
+          ) : (
+            <div />
+          )}
 
-        <div className="flex flex-wrap items-center gap-2">
-          <button
-            type="button"
-            onClick={handleExportExcel}
-            className="min-h-[44px] px-3 py-2 bg-white hover:bg-slate-50 border border-slate-300 text-slate-700 text-xs font-semibold rounded-xl inline-flex items-center justify-center gap-1.5 transition-colors whitespace-nowrap"
-            title="Unduh stok opname Excel"
-          >
-            <Download className="w-4 h-4 text-red-600 shrink-0" />
-            <span>Unduh stok opname Excel</span>
-          </button>
+          <div className="flex flex-wrap items-center gap-2">
+            {canExport && (
+              <button
+                type="button"
+                onClick={handleExportExcel}
+                className="min-h-[44px] px-3 py-2 bg-white hover:bg-slate-50 border border-slate-300 text-slate-700 text-xs font-semibold rounded-xl inline-flex items-center justify-center gap-1.5 transition-colors whitespace-nowrap"
+                title="Unduh stok opname Excel"
+              >
+                <Download className="w-4 h-4 text-red-600 shrink-0" />
+                <span>Unduh stok opname Excel</span>
+              </button>
+            )}
 
-          <button
-            type="button"
-            onClick={() => fileInputRef.current?.click()}
-            className="min-h-[44px] px-3 py-2 bg-white hover:bg-slate-50 border border-slate-300 text-slate-700 text-xs font-semibold rounded-xl inline-flex items-center justify-center gap-1.5 transition-colors whitespace-nowrap"
-            title="Impor stok dari Excel"
-          >
-            <Upload className="w-4 h-4 text-red-600 shrink-0" />
-            <span>Impor Excel</span>
-          </button>
-          <input
-            ref={fileInputRef}
-            type="file"
-            accept=".xlsx,.xls,.csv"
-            onChange={handleFileSelected}
-            className="hidden"
-          />
+            {!isReadOnly && (
+              <>
+                <button
+                  type="button"
+                  onClick={() => fileInputRef.current?.click()}
+                  className="min-h-[44px] px-3 py-2 bg-white hover:bg-slate-50 border border-slate-300 text-slate-700 text-xs font-semibold rounded-xl inline-flex items-center justify-center gap-1.5 transition-colors whitespace-nowrap"
+                  title="Impor stok dari Excel"
+                >
+                  <Upload className="w-4 h-4 text-red-600 shrink-0" />
+                  <span>Impor Excel</span>
+                </button>
+                <input
+                  ref={fileInputRef}
+                  type="file"
+                  accept=".xlsx,.xls,.csv"
+                  onChange={handleFileSelected}
+                  className="hidden"
+                />
+              </>
+            )}
 
-          <button
-            type="button"
-            onClick={onOpenBarcodePrint}
-            className="min-h-[44px] px-3 py-2 bg-white hover:bg-slate-50 border border-slate-300 text-slate-700 text-xs font-semibold rounded-xl inline-flex items-center justify-center gap-1.5 transition-colors whitespace-nowrap"
-            title="Cetak barcode"
-          >
-            <Printer className="w-4 h-4 text-red-600 shrink-0" />
-            <span>Cetak Barcode</span>
-          </button>
+            {canExport && (
+              <button
+                type="button"
+                onClick={onOpenBarcodePrint}
+                className="min-h-[44px] px-3 py-2 bg-white hover:bg-slate-50 border border-slate-300 text-slate-700 text-xs font-semibold rounded-xl inline-flex items-center justify-center gap-1.5 transition-colors whitespace-nowrap"
+                title="Cetak barcode"
+              >
+                <Printer className="w-4 h-4 text-red-600 shrink-0" />
+                <span>Cetak Barcode</span>
+              </button>
+            )}
+          </div>
         </div>
-      </div>
+      )}
 
       {/* Search + Scan Barcode */}
       <div className="flex gap-2">
@@ -398,24 +416,26 @@ export const ProductsView: React.FC<ProductsViewProps> = ({
                     </div>
                   </div>
 
-                  <div className="grid grid-cols-2 gap-2 pt-1">
-                    <button
-                      type="button"
-                      onClick={() => onEditProduct(item)}
-                      className="min-h-[44px] rounded-xl border border-slate-300 bg-white hover:bg-slate-50 text-slate-700 text-xs font-semibold inline-flex items-center justify-center gap-1.5"
-                    >
-                      <Edit2 className="w-3.5 h-3.5" />
-                      Edit
-                    </button>
-                    <button
-                      type="button"
-                      onClick={() => setConfirmDelete(item)}
-                      className="min-h-[44px] rounded-xl border border-red-200 bg-red-50 hover:bg-red-100 text-red-700 text-xs font-semibold inline-flex items-center justify-center gap-1.5"
-                    >
-                      <Trash2 className="w-3.5 h-3.5" />
-                      Hapus
-                    </button>
-                  </div>
+                  {!isReadOnly && (
+                    <div className="grid grid-cols-2 gap-2 pt-1">
+                      <button
+                        type="button"
+                        onClick={() => onEditProduct(item)}
+                        className="min-h-[44px] rounded-xl border border-slate-300 bg-white hover:bg-slate-50 text-slate-700 text-xs font-semibold inline-flex items-center justify-center gap-1.5"
+                      >
+                        <Edit2 className="w-3.5 h-3.5" />
+                        Edit
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => setConfirmDelete(item)}
+                        className="min-h-[44px] rounded-xl border border-red-200 bg-red-50 hover:bg-red-100 text-red-700 text-xs font-semibold inline-flex items-center justify-center gap-1.5"
+                      >
+                        <Trash2 className="w-3.5 h-3.5" />
+                        Hapus
+                      </button>
+                    </div>
+                  )}
                 </article>
               );
             })}
@@ -444,7 +464,9 @@ export const ProductsView: React.FC<ProductsViewProps> = ({
                       <th className="py-3 px-3 text-right whitespace-nowrap">Stok Display</th>
                       <th className="py-3 px-3 text-right whitespace-nowrap">Harga Beli</th>
                       <th className="py-3 px-3 text-right whitespace-nowrap">Harga Jual</th>
-                      <th className="py-3 px-3.5 text-center whitespace-nowrap">Aksi</th>
+                      {!isReadOnly && (
+                        <th className="py-3 px-3.5 text-center whitespace-nowrap">Aksi</th>
+                      )}
                     </tr>
                   </thead>
                   <tbody className="divide-y divide-slate-100 text-sm">
@@ -481,28 +503,30 @@ export const ProductsView: React.FC<ProductsViewProps> = ({
                           <td className="py-3 px-3 text-right font-mono font-semibold text-slate-900 tabular-nums whitespace-nowrap">
                             {formatRupiah(item.hargaJual)}
                           </td>
-                          <td className="py-3 px-3.5 whitespace-nowrap">
-                            <div className="flex items-center justify-center gap-1.5">
-                              <button
-                                type="button"
-                                onClick={() => onEditProduct(item)}
-                                title="Edit barang"
-                                className="min-h-[38px] px-2.5 rounded-lg border border-slate-300 bg-white hover:bg-slate-50 text-slate-700 text-xs font-semibold inline-flex items-center gap-1"
-                              >
-                                <Edit2 className="w-3.5 h-3.5" />
-                                Edit
-                              </button>
-                              <button
-                                type="button"
-                                onClick={() => setConfirmDelete(item)}
-                                title="Hapus barang"
-                                className="min-h-[38px] px-2.5 rounded-lg border border-red-200 bg-red-50 hover:bg-red-100 text-red-700 text-xs font-semibold inline-flex items-center gap-1"
-                              >
-                                <Trash2 className="w-3.5 h-3.5" />
-                                Hapus
-                              </button>
-                            </div>
-                          </td>
+                          {!isReadOnly && (
+                            <td className="py-3 px-3.5 whitespace-nowrap">
+                              <div className="flex items-center justify-center gap-1.5">
+                                <button
+                                  type="button"
+                                  onClick={() => onEditProduct(item)}
+                                  title="Edit barang"
+                                  className="min-h-[38px] px-2.5 rounded-lg border border-slate-300 bg-white hover:bg-slate-50 text-slate-700 text-xs font-semibold inline-flex items-center gap-1"
+                                >
+                                  <Edit2 className="w-3.5 h-3.5" />
+                                  Edit
+                                </button>
+                                <button
+                                  type="button"
+                                  onClick={() => setConfirmDelete(item)}
+                                  title="Hapus barang"
+                                  className="min-h-[38px] px-2.5 rounded-lg border border-red-200 bg-red-50 hover:bg-red-100 text-red-700 text-xs font-semibold inline-flex items-center gap-1"
+                                >
+                                  <Trash2 className="w-3.5 h-3.5" />
+                                  Hapus
+                                </button>
+                              </div>
+                            </td>
+                          )}
                         </tr>
                       );
                     })}

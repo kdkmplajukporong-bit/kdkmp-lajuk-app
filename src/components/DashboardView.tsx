@@ -22,6 +22,7 @@ import { Product, Sale, TabId } from '../types';
 interface DashboardViewProps {
   products: Product[];
   sales: Sale[];
+  isReadOnly?: boolean;
   onNavigate: (tab: TabId) => void;
   onAddProduct: () => void;
   onEditProduct: (product: Product) => void;
@@ -30,6 +31,7 @@ interface DashboardViewProps {
 export const DashboardView: React.FC<DashboardViewProps> = ({
   products,
   sales,
+  isReadOnly = false,
   onNavigate,
   onAddProduct,
   onEditProduct,
@@ -87,21 +89,23 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
           </p>
         </div>
         <div className="flex items-center gap-2.5">
-          <button
-            type="button"
-            onClick={onAddProduct}
-            className="min-h-[44px] px-4 rounded-xl bg-white text-red-600 hover:bg-red-50 text-xs sm:text-sm font-bold inline-flex items-center gap-1.5 transition-colors whitespace-nowrap shrink-0"
-          >
-            <Plus className="w-4 h-4" />
-            Tambah Barang
-          </button>
+          {!isReadOnly && (
+            <button
+              type="button"
+              onClick={onAddProduct}
+              className="min-h-[44px] px-4 rounded-xl bg-white text-red-600 hover:bg-red-50 text-xs sm:text-sm font-bold inline-flex items-center gap-1.5 transition-colors whitespace-nowrap shrink-0"
+            >
+              <Plus className="w-4 h-4" />
+              Tambah Barang
+            </button>
+          )}
           <button
             type="button"
             onClick={() => onNavigate('penjualan')}
             className="min-h-[44px] px-4 rounded-xl bg-red-700 hover:bg-red-800 text-white border border-red-500 text-xs sm:text-sm font-semibold inline-flex items-center gap-1.5 transition-colors whitespace-nowrap shrink-0"
           >
             <ShoppingBag className="w-4 h-4" />
-            Catat Jual
+            {isReadOnly ? 'Lihat Penjualan' : 'Catat Jual'}
           </button>
         </div>
       </div>
@@ -222,7 +226,29 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
             <div className="divide-y divide-slate-100">
               {stats.lowStockItems.slice(0, 6).map((item) => {
                 const total = item.stokGudang + item.stokDisplay;
-                return (
+                return isReadOnly ? (
+                  <div
+                    key={item.id}
+                    className="w-full min-h-[56px] px-4 py-3 flex items-center justify-between gap-3 text-left"
+                  >
+                    <div className="min-w-0">
+                      <p className="text-sm font-semibold text-slate-900 truncate">
+                        {item.name}
+                      </p>
+                      <p className="text-xs text-slate-500 mt-0.5 truncate">
+                        {item.category} · Gudang {item.stokGudang} · Display {item.stokDisplay}
+                      </p>
+                    </div>
+                    <div className="text-right shrink-0">
+                      <p className="text-sm font-bold text-red-600 tabular-nums">
+                        {total} pcs
+                      </p>
+                      <p className="text-[11px] text-slate-400 tabular-nums">
+                        Min {item.minStok}
+                      </p>
+                    </div>
+                  </div>
+                ) : (
                   <button
                     key={item.id}
                     type="button"

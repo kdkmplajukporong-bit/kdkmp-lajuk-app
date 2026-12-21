@@ -15,11 +15,25 @@ export const DEFAULT_CATEGORIES: Array<{ name: string; description: string }> = 
   { name: 'Lain-lain', description: 'Barang dagangan umum lainnya' },
 ];
 
+export type UserRole = 'admin' | 'staff' | 'viewer';
+
 export interface UserProfile {
   uid: string;
   email: string;
   displayName: string;
-  role: 'staff' | 'admin';
+  role: UserRole;
+  createdAt?: Timestamp;
+  updatedAt?: Timestamp;
+}
+
+export interface AccountAccess {
+  uid: string;
+  email: string;
+  displayName: string;
+  role: 'viewer' | 'staff';
+  active: boolean;
+  allowExport: boolean;
+  createdBy: string;
   createdAt?: Timestamp;
   updatedAt?: Timestamp;
 }

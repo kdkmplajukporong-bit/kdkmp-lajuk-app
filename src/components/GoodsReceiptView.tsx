@@ -51,6 +51,8 @@ import { GoodsReceiptDetailModal } from './GoodsReceiptDetailModal';
 interface GoodsReceiptViewProps {
   user: User;
   isStoreAuthorized: boolean;
+  isReadOnly?: boolean;
+  canExport?: boolean;
   products: Product[];
   categories: Category[];
   receipts: GoodsReceipt[];
@@ -106,13 +108,23 @@ function getLineCalc(line: DraftLine) {
 export const GoodsReceiptView: React.FC<GoodsReceiptViewProps> = ({
   user,
   isStoreAuthorized,
+  isReadOnly = false,
+  canExport = true,
   products,
   categories,
   receipts,
   onNotify,
 }) => {
-  const [subTab, setSubTab] = useState<'create' | 'history'>('create');
+  const [subTab, setSubTab] = useState<'create' | 'history'>(
+    isReadOnly ? 'history' : 'create'
+  );
   const defaultCategory = categories[0]?.name || 'Sembako';
+
+  useEffect(() => {
+    if (isReadOnly && subTab === 'create') {
+      setSubTab('history');
+    }
+  }, [isReadOnly, subTab]);
 
   // === Form State ===
   const [receiptDate, setReceiptDate] = useState<string>(getTodayDateInput());
@@ -490,36 +502,45 @@ export const GoodsReceiptView: React.FC<GoodsReceiptViewProps> = ({
           </p>
         </div>
 
-        <div className="grid grid-cols-2 gap-1 p-1 bg-slate-200/70 rounded-xl sm:w-auto">
-          <button
-            type="button"
-            onClick={() => setSubTab('create')}
-            className={`min-h-[42px] px-4 rounded-lg text-xs sm:text-sm font-bold inline-flex items-center justify-center gap-1.5 whitespace-nowrap transition-colors ${
-              subTab === 'create'
-                ? 'bg-red-600 text-white shadow-xs'
-                : 'text-slate-700 hover:text-slate-900'
-            }`}
-          >
-            <ClipboardCheck className="w-4 h-4" />
-            Buat Penerimaan
-          </button>
-          <button
-            type="button"
-            onClick={() => setSubTab('history')}
-            className={`min-h-[42px] px-4 rounded-lg text-xs sm:text-sm font-bold inline-flex items-center justify-center gap-1.5 whitespace-nowrap transition-colors ${
-              subTab === 'history'
-                ? 'bg-red-600 text-white shadow-xs'
-                : 'text-slate-700 hover:text-slate-900'
-            }`}
-          >
-            <History className="w-4 h-4" />
-            Riwayat ({receipts.length})
-          </button>
-        </div>
+        {!isReadOnly && (
+          <div className="grid grid-cols-2 gap-1 p-1 bg-slate-200/70 rounded-xl sm:w-auto">
+            <button
+              type="button"
+              onClick={() => setSubTab('create')}
+              className={`min-h-[42px] px-4 rounded-lg text-xs sm:text-sm font-bold inline-flex items-center justify-center gap-1.5 whitespace-nowrap transition-colors ${
+                subTab === 'create'
+                  ? 'bg-red-600 text-white shadow-xs'
+                  : 'text-slate-700 hover:text-slate-900'
+              }`}
+            >
+              <ClipboardCheck className="w-4 h-4" />
+              Buat Penerimaan
+            </button>
+            <button
+              type="button"
+              onClick={() => setSubTab('history')}
+              className={`min-h-[42px] px-4 rounded-lg text-xs sm:text-sm font-bold inline-flex items-center justify-center gap-1.5 whitespace-nowrap transition-colors ${
+                subTab === 'history'
+                  ? 'bg-red-600 text-white shadow-xs'
+                  : 'text-slate-700 hover:text-slate-900'
+              }`}
+            >
+              <History className="w-4 h-4" />
+              Riwayat ({receipts.length})
+            </button>
+          </div>
+        )}
       </div>
 
+      {isReadOnly && (
+        <div className="bg-amber-50 border border-amber-300 rounded-2xl px-4 py-3 text-xs font-semibold text-amber-950">
+          Mode Peninjau — Anda hanya dapat melihat riwayat penerimaan, foto/PDF surat terima, dan
+          mutasi stok tanpa dapat menambah atau membatalkan data.
+        </div>
+      )}
+
       {/* === TAB 1: BUAT PENERIMAAN === */}
-      {subTab === 'create' && (
+      {!isReadOnly && subTab === 'create' && (
         <form onSubmit={handleSubmitForm} className="space-y-4">
           {/* Header Info Card */}
           <section className="bg-white border border-slate-200 rounded-2xl p-4 sm:p-5 space-y-4">
@@ -1500,6 +1521,8 @@ export const GoodsReceiptView: React.FC<GoodsReceiptViewProps> = ({
         receipt={selectedReceipt}
         user={user}
         isStoreAuthorized={isStoreAuthorized}
+        isReadOnly={isReadOnly}
+        canExport={canExport}
         onClose={() => setSelectedReceipt(null)}
         onCancelled={() => setSelectedReceipt(null)}
         onNotify={onNotify}

@@ -33,6 +33,8 @@ import {
 interface CashClosingDetailModalProps {
   user: User;
   isStoreAuthorized: boolean;
+  isReadOnly?: boolean;
+  canExport?: boolean;
   closing: CashClosing | null;
   onClose: () => void;
   onNotify: (type: 'success' | 'error' | 'info', message: string) => void;
@@ -41,6 +43,8 @@ interface CashClosingDetailModalProps {
 export const CashClosingDetailModal: React.FC<CashClosingDetailModalProps> = ({
   user,
   isStoreAuthorized,
+  isReadOnly = false,
+  canExport = true,
   closing,
   onClose,
   onNotify,
@@ -352,7 +356,7 @@ export const CashClosingDetailModal: React.FC<CashClosingDetailModalProps> = ({
           </div>
 
           {/* Admin Cancel Action */}
-          {isAdmin && closing.status === 'active' && (
+          {isAdmin && !isReadOnly && closing.status === 'active' && (
             <div className="pt-2 border-t border-slate-200">
               {!cancelOpen ? (
                 <button
@@ -412,14 +416,16 @@ export const CashClosingDetailModal: React.FC<CashClosingDetailModalProps> = ({
           <div className="h-14 px-4 flex items-center justify-between gap-3 border-b border-white/10 text-white shrink-0">
             <p className="text-xs font-semibold truncate">{viewerAtt.name}</p>
             <div className="flex items-center gap-2 shrink-0">
-              <a
-                href={viewerAtt.dataUrl}
-                download={viewerAtt.name}
-                className="min-h-[38px] px-3 rounded-lg bg-white/15 hover:bg-white/25 text-white text-xs font-semibold inline-flex items-center gap-1.5"
-              >
-                <Download className="w-4 h-4" />
-                Unduh
-              </a>
+              {canExport && (
+                <a
+                  href={viewerAtt.dataUrl}
+                  download={viewerAtt.name}
+                  className="min-h-[38px] px-3 rounded-lg bg-white/15 hover:bg-white/25 text-white text-xs font-semibold inline-flex items-center gap-1.5"
+                >
+                  <Download className="w-4 h-4" />
+                  Unduh
+                </a>
+              )}
               <button
                 type="button"
                 onClick={() => setViewerAtt(null)}

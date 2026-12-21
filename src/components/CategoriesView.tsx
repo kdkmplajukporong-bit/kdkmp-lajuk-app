@@ -6,6 +6,7 @@ import { Category, Product } from '../types';
 interface CategoriesViewProps {
   categories: Category[];
   products: Product[];
+  isReadOnly?: boolean;
   onCreateCategory: (data: { name: string; description: string }) => Promise<void>;
   onUpdateCategory: (id: string, data: { name: string; description: string }) => Promise<void>;
   onDeleteCategory: (id: string) => Promise<void>;
@@ -15,6 +16,7 @@ interface CategoriesViewProps {
 export const CategoriesView: React.FC<CategoriesViewProps> = ({
   categories,
   products,
+  isReadOnly = false,
   onCreateCategory,
   onUpdateCategory,
   onDeleteCategory,
@@ -98,14 +100,16 @@ export const CategoriesView: React.FC<CategoriesViewProps> = ({
             Kelola kategori barang untuk KDKMP GLAGAHARUM
           </p>
         </div>
-        <button
-          type="button"
-          onClick={openAdd}
-          className="min-h-[44px] px-4 rounded-xl bg-red-600 hover:bg-red-700 text-white text-xs sm:text-sm font-bold inline-flex items-center gap-1.5 whitespace-nowrap shrink-0 shadow-xs"
-        >
-          <FolderPlus className="w-4 h-4" />
-          Tambah Kategori
-        </button>
+        {!isReadOnly && (
+          <button
+            type="button"
+            onClick={openAdd}
+            className="min-h-[44px] px-4 rounded-xl bg-red-600 hover:bg-red-700 text-white text-xs sm:text-sm font-bold inline-flex items-center gap-1.5 whitespace-nowrap shrink-0 shadow-xs"
+          >
+            <FolderPlus className="w-4 h-4" />
+            Tambah Kategori
+          </button>
+        )}
       </div>
 
       {categories.length === 0 ? (
@@ -139,24 +143,26 @@ export const CategoriesView: React.FC<CategoriesViewProps> = ({
                   </div>
                 </div>
 
-                <div className="flex items-center gap-1.5 shrink-0">
-                  <button
-                    type="button"
-                    onClick={() => openEdit(cat)}
-                    aria-label={`Edit ${cat.name}`}
-                    className="min-w-[44px] min-h-[44px] rounded-xl border border-slate-200 hover:bg-slate-50 text-slate-700 flex items-center justify-center"
-                  >
-                    <Edit2 className="w-4 h-4" />
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => setConfirmDelete(cat)}
-                    aria-label={`Hapus ${cat.name}`}
-                    className="min-w-[44px] min-h-[44px] rounded-xl border border-red-200 bg-red-50 hover:bg-red-100 text-red-600 flex items-center justify-center"
-                  >
-                    <Trash2 className="w-4 h-4" />
-                  </button>
-                </div>
+                {!isReadOnly && (
+                  <div className="flex items-center gap-1.5 shrink-0">
+                    <button
+                      type="button"
+                      onClick={() => openEdit(cat)}
+                      aria-label={`Edit ${cat.name}`}
+                      className="min-w-[44px] min-h-[44px] rounded-xl border border-slate-200 hover:bg-slate-50 text-slate-700 flex items-center justify-center"
+                    >
+                      <Edit2 className="w-4 h-4" />
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => setConfirmDelete(cat)}
+                      aria-label={`Hapus ${cat.name}`}
+                      className="min-w-[44px] min-h-[44px] rounded-xl border border-red-200 bg-red-50 hover:bg-red-100 text-red-600 flex items-center justify-center"
+                    >
+                      <Trash2 className="w-4 h-4" />
+                    </button>
+                  </div>
+                )}
               </div>
             );
           })}

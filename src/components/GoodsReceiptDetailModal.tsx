@@ -39,6 +39,8 @@ interface GoodsReceiptDetailModalProps {
   receipt: GoodsReceipt | null;
   user: User;
   isStoreAuthorized: boolean;
+  isReadOnly?: boolean;
+  canExport?: boolean;
   onClose: () => void;
   onCancelled: () => void;
   onNotify: (type: 'success' | 'error' | 'info', message: string) => void;
@@ -48,6 +50,8 @@ export const GoodsReceiptDetailModal: React.FC<GoodsReceiptDetailModalProps> = (
   receipt,
   user,
   isStoreAuthorized,
+  isReadOnly = false,
+  canExport = true,
   onClose,
   onCancelled,
   onNotify,
@@ -408,7 +412,7 @@ export const GoodsReceiptDetailModal: React.FC<GoodsReceiptDetailModalProps> = (
 
           {/* Footer */}
           <div className="px-5 py-4 border-t border-slate-200 bg-white flex items-center justify-between gap-3 shrink-0">
-            {isAdmin && !isCancelled && !loading && items.length > 0 ? (
+            {isAdmin && !isReadOnly && !isCancelled && !loading && items.length > 0 ? (
               <button
                 type="button"
                 onClick={() => setConfirmCancelOpen(true)}
@@ -501,7 +505,7 @@ export const GoodsReceiptDetailModal: React.FC<GoodsReceiptDetailModalProps> = (
           <div className="px-4 py-3 bg-slate-900 text-white flex items-center justify-between gap-3 shrink-0">
             <p className="text-sm font-semibold truncate">{viewerAtt.name}</p>
             <div className="flex items-center gap-2 shrink-0">
-              {viewerDataUrl && (
+              {viewerDataUrl && canExport && (
                 <button
                   type="button"
                   onClick={() => handleDownloadAttachment(viewerAtt, viewerDataUrl)}
@@ -548,8 +552,14 @@ export const GoodsReceiptDetailModal: React.FC<GoodsReceiptDetailModalProps> = (
                   className="w-full flex-1 min-h-[65vh] bg-white rounded-xl"
                 />
                 <p className="text-center text-xs text-slate-300">
-                  Jika pratinjau PDF tidak muncul di browser HP, ketuk tombol{' '}
-                  <strong>Unduh</strong> di kanan atas untuk membukanya.
+                  {canExport ? (
+                    <>
+                      Jika pratinjau PDF tidak muncul di browser HP, ketuk tombol{' '}
+                      <strong>Unduh</strong> di kanan atas untuk membukanya.
+                    </>
+                  ) : (
+                    'Mode Peninjau — unduhan dokumen dinonaktifkan oleh admin.'
+                  )}
                 </p>
               </div>
             )}

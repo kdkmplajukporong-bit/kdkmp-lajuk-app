@@ -32,15 +32,48 @@ service cloud.firestore {
       return isVerifiedUser() && request.auth.uid == userId;
     }
 
+    function hasAccountRoleDoc() {
+      return isSignedIn()
+        && exists(/databases/$(database)/documents/accountRoles/$(request.auth.uid));
+    }
+
+    function accountRoleData() {
+      return get(/databases/$(database)/documents/accountRoles/$(request.auth.uid)).data;
+    }
+
+    function isDeactivatedAccount() {
+      return hasAccountRoleDoc() && accountRoleData().active == false;
+    }
+
+    function isViewerRole() {
+      return hasAccountRoleDoc() && accountRoleData().role == 'viewer';
+    }
+
+    function isActiveViewer() {
+      return hasAccountRoleDoc()
+        && accountRoleData().role == 'viewer'
+        && accountRoleData().active == true;
+    }
+
     function isAdmin() {
       return isVerifiedUser() && request.auth.token.email == 'pradanaical@gmail.com';
     }
 
     function isStoreAuthorized() {
       return isAdmin() || (
-        isVerifiedUser() &&
-        exists(/databases/$(database)/documents/storeMembers/$(request.auth.uid))
+        isVerifiedUser()
+        && !isDeactivatedAccount()
+        && !isViewerRole()
+        && exists(/databases/$(database)/documents/storeMembers/$(request.auth.uid))
       );
+    }
+
+    function canReadStore() {
+      return isStoreAuthorized() || isActiveViewer();
+    }
+
+    function canWriteStore() {
+      return isVerifiedUser() && !isDeactivatedAccount() && !isViewerRole();
     }
 
     // === Entity Validation Blueprints ===
@@ -51,7 +84,7 @@ service cloud.firestore {
         && data.uid == userId
         && data.email is string && data.email.size() >= 3 && data.email.size() <= 150
         && data.displayName is string && data.displayName.size() >= 1 && data.displayName.size() <= 100
-        && data.role in ['staff', 'admin']
+        && data.role in ['staff', 'admin', 'viewer']
         && data.createdAt is timestamp
         && data.updatedAt is timestamp;
     }
@@ -63,6 +96,27 @@ service cloud.firestore {
         && data.uid == memberUid
         && data.label is string && data.label.size() >= 1 && data.label.size() <= 100
         && isValidId(data.addedBy)
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidAccountRole(data, accountUid) {
+      return data.keys().hasAll([
+          'uid', 'email', 'displayName', 'role', 'active', 'allowExport',
+          'createdBy', 'createdAt', 'updatedAt'
+        ])
+        && data.keys().hasOnly([
+          'uid', 'email', 'displayName', 'role', 'active', 'allowExport',
+          'createdBy', 'createdAt', 'updatedAt'
+        ])
+        && isValidId(data.uid)
+        && data.uid == accountUid
+        && data.email is string && data.email.size() >= 3 && data.email.size() <= 150
+        && data.displayName is string && data.displayName.size() >= 1 && data.displayName.size() <= 100
+        && data.role in ['viewer', 'staff']
+        && data.active is bool
+        && data.allowExport is bool
+        && isValidId(data.createdBy)
         && data.createdAt is timestamp
         && data.updatedAt is timestamp;
     }
@@ -385,12 +439,13 @@ service cloud.firestore {
       allow list: if isAdmin();
       allow create: if isValidId(userId)
         && isOwner(userId)
+        && canWriteStore()
         && isValidUserProfile(incoming(), userId)
         && (incoming().role == 'staff' || isAdmin())
         && incoming().createdAt == request.time
         && incoming().updatedAt == request.time;
       allow update: if isValidId(userId)
-        && (isOwner(userId) || isAdmin())
+        && (isAdmin() || (isOwner(userId) && canWriteStore()))
         && isValidUserProfile(incoming(), userId)
         && incoming().uid == existing().uid
         && incoming().createdAt == existing().createdAt
@@ -405,9 +460,31 @@ service cloud.firestore {
       allow delete: if isAdmin() && isValidId(userId);
     }
 
+    // Managed Account Roles (Admin-controlled Peninjau / Kasir access)
+    match /accountRoles/{accountUid} {
+      allow get: if isValidId(accountUid) && ((isSignedIn() && request.auth.uid == accountUid) || isAdmin());
+      allow list: if isAdmin();
+      allow create: if isAdmin()
+        && isValidId(accountUid)
+        && isValidAccountRole(incoming(), accountUid)
+        && incoming().createdBy == request.auth.uid
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time;
+      allow update: if isAdmin()
+        && isValidId(accountUid)
+        && isValidAccountRole(incoming(), accountUid)
+        && incoming().uid == existing().uid
+        && incoming().email == existing().email
+        && incoming().createdBy == existing().createdBy
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time
+        && incoming().diff(existing()).affectedKeys().hasOnly(['displayName', 'role', 'active', 'allowExport', 'updatedAt']);
+      allow delete: if isAdmin() && isValidId(accountUid);
+    }
+
     // Store Members (Admin-controlled shared access)
     match /storeMembers/{memberUid} {
-      allow get: if isValidId(memberUid) && (isOwner(memberUid) || isAdmin());
+      allow get: if isValidId(memberUid) && ((isSignedIn() && request.auth.uid == memberUid) || isAdmin());
       allow list: if isAdmin();
       allow create: if isAdmin()
         && isValidId(memberUid)
@@ -428,17 +505,17 @@ service cloud.firestore {
 
     // Categories
     match /categories/{categoryId} {
-      allow get: if isVerifiedUser() && isValidId(categoryId)
-        && (existing().ownerId == request.auth.uid || isStoreAuthorized());
-      allow list: if isVerifiedUser()
-        && (resource.data.ownerId == request.auth.uid || (isStoreAuthorized() && resource.data.storeId == 'kdkmp-glagaharum'));
-      allow create: if isVerifiedUser()
+      allow get: if isValidId(categoryId)
+        && (canReadStore() || (canWriteStore() && existing().ownerId == request.auth.uid));
+      allow list: if (canReadStore() && resource.data.storeId == 'kdkmp-glagaharum')
+        || (canWriteStore() && resource.data.ownerId == request.auth.uid);
+      allow create: if canWriteStore()
         && isValidId(categoryId)
         && isValidCategory(incoming())
         && incoming().ownerId == request.auth.uid
         && incoming().createdAt == request.time
         && incoming().updatedAt == request.time;
-      allow update: if isVerifiedUser()
+      allow update: if canWriteStore()
         && isValidId(categoryId)
         && isValidCategory(incoming())
         && (existing().ownerId == request.auth.uid || isStoreAuthorized())
@@ -447,24 +524,24 @@ service cloud.firestore {
         && incoming().createdAt == existing().createdAt
         && incoming().updatedAt == request.time
         && incoming().diff(existing()).affectedKeys().hasOnly(['name', 'description', 'updatedAt']);
-      allow delete: if isVerifiedUser()
+      allow delete: if canWriteStore()
         && isValidId(categoryId)
         && (existing().ownerId == request.auth.uid || isAdmin());
     }
 
     // Products (Barang)
     match /products/{productId} {
-      allow get: if isVerifiedUser() && isValidId(productId)
-        && (existing().ownerId == request.auth.uid || isStoreAuthorized());
-      allow list: if isVerifiedUser()
-        && (resource.data.ownerId == request.auth.uid || (isStoreAuthorized() && resource.data.storeId == 'kdkmp-glagaharum'));
-      allow create: if isVerifiedUser()
+      allow get: if isValidId(productId)
+        && (canReadStore() || (canWriteStore() && existing().ownerId == request.auth.uid));
+      allow list: if (canReadStore() && resource.data.storeId == 'kdkmp-glagaharum')
+        || (canWriteStore() && resource.data.ownerId == request.auth.uid);
+      allow create: if canWriteStore()
         && isValidId(productId)
         && isValidProduct(incoming())
         && incoming().ownerId == request.auth.uid
         && incoming().createdAt == request.time
         && incoming().updatedAt == request.time;
-      allow update: if isVerifiedUser()
+      allow update: if canWriteStore()
         && isValidId(productId)
         && isValidProduct(incoming())
         && (existing().ownerId == request.auth.uid || isStoreAuthorized())
@@ -489,18 +566,18 @@ service cloud.firestore {
             'stokGudang', 'hargaBeli', 'isiPerKarton', 'updatedAt'
           ])
         );
-      allow delete: if isVerifiedUser()
+      allow delete: if canWriteStore()
         && isValidId(productId)
         && (existing().ownerId == request.auth.uid || isAdmin());
     }
 
     // Sales (Penjualan)
     match /sales/{saleId} {
-      allow get: if isVerifiedUser() && isValidId(saleId)
-        && (existing().ownerId == request.auth.uid || isStoreAuthorized());
-      allow list: if isVerifiedUser()
-        && (resource.data.ownerId == request.auth.uid || (isStoreAuthorized() && resource.data.storeId == 'kdkmp-glagaharum'));
-      allow create: if isVerifiedUser()
+      allow get: if isValidId(saleId)
+        && (canReadStore() || (canWriteStore() && existing().ownerId == request.auth.uid));
+      allow list: if (canReadStore() && resource.data.storeId == 'kdkmp-glagaharum')
+        || (canWriteStore() && resource.data.ownerId == request.auth.uid);
+      allow create: if canWriteStore()
         && isValidId(saleId)
         && isValidSale(incoming())
         && incoming().ownerId == request.auth.uid
@@ -515,18 +592,18 @@ service cloud.firestore {
         && incoming().createdAt == existing().createdAt
         && incoming().updatedAt == request.time
         && incoming().diff(existing()).affectedKeys().hasOnly(['note', 'updatedAt']);
-      allow delete: if isVerifiedUser()
+      allow delete: if canWriteStore()
         && isValidId(saleId)
         && (existing().ownerId == request.auth.uid || isAdmin());
     }
 
     // Goods Receipts (Penerimaan Barang)
     match /goodsReceipts/{receiptId} {
-      allow get: if isVerifiedUser() && isValidId(receiptId)
-        && (existing().ownerId == request.auth.uid || isStoreAuthorized());
-      allow list: if isVerifiedUser()
-        && (resource.data.ownerId == request.auth.uid || (isStoreAuthorized() && resource.data.storeId == 'kdkmp-glagaharum'));
-      allow create: if isVerifiedUser()
+      allow get: if isValidId(receiptId)
+        && (canReadStore() || (canWriteStore() && existing().ownerId == request.auth.uid));
+      allow list: if (canReadStore() && resource.data.storeId == 'kdkmp-glagaharum')
+        || (canWriteStore() && resource.data.ownerId == request.auth.uid);
+      allow create: if canWriteStore()
         && isValidId(receiptId)
         && isValidGoodsReceipt(incoming())
         && incoming().status == 'active'
@@ -550,11 +627,12 @@ service cloud.firestore {
 
       // Line Items Subcollection
       match /items/{itemId} {
-        allow get: if isVerifiedUser() && isValidId(receiptId) && isValidId(itemId)
-          && (existing().ownerId == request.auth.uid || isStoreAuthorized());
-        allow list: if isVerifiedUser() && isValidId(receiptId)
-          && (resource.data.ownerId == request.auth.uid || (isStoreAuthorized() && resource.data.storeId == 'kdkmp-glagaharum'));
-        allow create: if isVerifiedUser()
+        allow get: if isValidId(receiptId) && isValidId(itemId)
+          && (canReadStore() || (canWriteStore() && existing().ownerId == request.auth.uid));
+        allow list: if isValidId(receiptId)
+          && ((canReadStore() && resource.data.storeId == 'kdkmp-glagaharum')
+          || (canWriteStore() && resource.data.ownerId == request.auth.uid));
+        allow create: if canWriteStore()
           && isValidId(receiptId) && isValidId(itemId)
           && isValidGoodsReceiptItem(incoming(), receiptId)
           && incoming().ownerId == request.auth.uid
@@ -566,11 +644,12 @@ service cloud.firestore {
 
       // Attachments Metadata Subcollection
       match /attachments/{attachmentId} {
-        allow get: if isVerifiedUser() && isValidId(receiptId) && isValidId(attachmentId)
-          && (existing().ownerId == request.auth.uid || isStoreAuthorized());
-        allow list: if isVerifiedUser() && isValidId(receiptId)
-          && (resource.data.ownerId == request.auth.uid || (isStoreAuthorized() && resource.data.storeId == 'kdkmp-glagaharum'));
-        allow create: if isVerifiedUser()
+        allow get: if isValidId(receiptId) && isValidId(attachmentId)
+          && (canReadStore() || (canWriteStore() && existing().ownerId == request.auth.uid));
+        allow list: if isValidId(receiptId)
+          && ((canReadStore() && resource.data.storeId == 'kdkmp-glagaharum')
+          || (canWriteStore() && resource.data.ownerId == request.auth.uid));
+        allow create: if canWriteStore()
           && isValidId(receiptId) && isValidId(attachmentId)
           && isValidGoodsReceiptAttachment(incoming(), receiptId)
           && incoming().ownerId == request.auth.uid
@@ -581,11 +660,12 @@ service cloud.firestore {
 
         // Attachment Base64 Chunks Subcollection
         match /chunks/{chunkId} {
-          allow get: if isVerifiedUser() && isValidId(receiptId) && isValidId(attachmentId) && isValidId(chunkId)
-            && (existing().ownerId == request.auth.uid || isStoreAuthorized());
-          allow list: if isVerifiedUser() && isValidId(receiptId) && isValidId(attachmentId)
-            && (resource.data.ownerId == request.auth.uid || (isStoreAuthorized() && resource.data.storeId == 'kdkmp-glagaharum'));
-          allow create: if isVerifiedUser()
+          allow get: if isValidId(receiptId) && isValidId(attachmentId) && isValidId(chunkId)
+            && (canReadStore() || (canWriteStore() && existing().ownerId == request.auth.uid));
+          allow list: if isValidId(receiptId) && isValidId(attachmentId)
+            && ((canReadStore() && resource.data.storeId == 'kdkmp-glagaharum')
+            || (canWriteStore() && resource.data.ownerId == request.auth.uid));
+          allow create: if canWriteStore()
             && isValidId(receiptId) && isValidId(attachmentId) && isValidId(chunkId)
             && isValidAttachmentChunk(incoming())
             && incoming().ownerId == request.auth.uid
@@ -598,11 +678,11 @@ service cloud.firestore {
 
     // Stock Mutations Ledger (Immutable Audit Trail)
     match /stockMutations/{mutationId} {
-      allow get: if isVerifiedUser() && isValidId(mutationId)
-        && (existing().ownerId == request.auth.uid || isStoreAuthorized());
-      allow list: if isVerifiedUser()
-        && (resource.data.ownerId == request.auth.uid || (isStoreAuthorized() && resource.data.storeId == 'kdkmp-glagaharum'));
-      allow create: if isVerifiedUser()
+      allow get: if isValidId(mutationId)
+        && (canReadStore() || (canWriteStore() && existing().ownerId == request.auth.uid));
+      allow list: if (canReadStore() && resource.data.storeId == 'kdkmp-glagaharum')
+        || (canWriteStore() && resource.data.ownerId == request.auth.uid);
+      allow create: if canWriteStore()
         && isValidId(mutationId)
         && isValidStockMutation(incoming())
         && incoming().ownerId == request.auth.uid
@@ -616,10 +696,12 @@ service cloud.firestore {
       allow get: if isValidId(userId) && (isOwner(userId) || isAdmin());
       allow create: if isValidId(userId)
         && isOwner(userId)
+        && canWriteStore()
         && isValidUserMeta(incoming())
         && incoming().updatedAt == request.time;
       allow update: if isValidId(userId)
         && isOwner(userId)
+        && canWriteStore()
         && isValidUserMeta(incoming())
         && incoming().updatedAt == request.time
         && incoming().diff(existing()).affectedKeys().hasOnly(['seededCategories', 'updatedAt']);
@@ -627,11 +709,11 @@ service cloud.firestore {
 
     // Daily Cash Closings (Tutup Kas Harian)
     match /cashClosings/{closingId} {
-      allow get: if isVerifiedUser() && isValidId(closingId)
-        && (existing().ownerId == request.auth.uid || isStoreAuthorized());
-      allow list: if isVerifiedUser()
-        && (resource.data.ownerId == request.auth.uid || (isStoreAuthorized() && resource.data.storeId == 'kdkmp-glagaharum'));
-      allow create: if isVerifiedUser()
+      allow get: if isValidId(closingId)
+        && (canReadStore() || (canWriteStore() && existing().ownerId == request.auth.uid));
+      allow list: if (canReadStore() && resource.data.storeId == 'kdkmp-glagaharum')
+        || (canWriteStore() && resource.data.ownerId == request.auth.uid);
+      allow create: if canWriteStore()
         && isValidId(closingId)
         && isValidCashClosing(incoming())
         && incoming().status == 'active'
@@ -655,11 +737,12 @@ service cloud.firestore {
 
       // Itemized Expenses Subcollection
       match /expenses/{expenseId} {
-        allow get: if isVerifiedUser() && isValidId(closingId) && isValidId(expenseId)
-          && (existing().ownerId == request.auth.uid || isStoreAuthorized());
-        allow list: if isVerifiedUser() && isValidId(closingId)
-          && (resource.data.ownerId == request.auth.uid || (isStoreAuthorized() && resource.data.storeId == 'kdkmp-glagaharum'));
-        allow create: if isVerifiedUser()
+        allow get: if isValidId(closingId) && isValidId(expenseId)
+          && (canReadStore() || (canWriteStore() && existing().ownerId == request.auth.uid));
+        allow list: if isValidId(closingId)
+          && ((canReadStore() && resource.data.storeId == 'kdkmp-glagaharum')
+          || (canWriteStore() && resource.data.ownerId == request.auth.uid));
+        allow create: if canWriteStore()
           && isValidId(closingId) && isValidId(expenseId)
           && isValidCashClosingExpense(incoming(), closingId)
           && incoming().ownerId == request.auth.uid
@@ -670,11 +753,12 @@ service cloud.firestore {
 
       // Receipt Photos Metadata Subcollection
       match /attachments/{attachmentId} {
-        allow get: if isVerifiedUser() && isValidId(closingId) && isValidId(attachmentId)
-          && (existing().ownerId == request.auth.uid || isStoreAuthorized());
-        allow list: if isVerifiedUser() && isValidId(closingId)
-          && (resource.data.ownerId == request.auth.uid || (isStoreAuthorized() && resource.data.storeId == 'kdkmp-glagaharum'));
-        allow create: if isVerifiedUser()
+        allow get: if isValidId(closingId) && isValidId(attachmentId)
+          && (canReadStore() || (canWriteStore() && existing().ownerId == request.auth.uid));
+        allow list: if isValidId(closingId)
+          && ((canReadStore() && resource.data.storeId == 'kdkmp-glagaharum')
+          || (canWriteStore() && resource.data.ownerId == request.auth.uid));
+        allow create: if canWriteStore()
           && isValidId(closingId) && isValidId(attachmentId)
           && isValidCashClosingAttachment(incoming(), closingId)
           && incoming().ownerId == request.auth.uid
@@ -685,11 +769,12 @@ service cloud.firestore {
 
         // Receipt Photo Base64 Chunks Subcollection
         match /chunks/{chunkId} {
-          allow get: if isVerifiedUser() && isValidId(closingId) && isValidId(attachmentId) && isValidId(chunkId)
-            && (existing().ownerId == request.auth.uid || isStoreAuthorized());
-          allow list: if isVerifiedUser() && isValidId(closingId) && isValidId(attachmentId)
-            && (resource.data.ownerId == request.auth.uid || (isStoreAuthorized() && resource.data.storeId == 'kdkmp-glagaharum'));
-          allow create: if isVerifiedUser()
+          allow get: if isValidId(closingId) && isValidId(attachmentId) && isValidId(chunkId)
+            && (canReadStore() || (canWriteStore() && existing().ownerId == request.auth.uid));
+          allow list: if isValidId(closingId) && isValidId(attachmentId)
+            && ((canReadStore() && resource.data.storeId == 'kdkmp-glagaharum')
+            || (canWriteStore() && resource.data.ownerId == request.auth.uid));
+          allow create: if canWriteStore()
             && isValidId(closingId) && isValidId(attachmentId) && isValidId(chunkId)
             && isValidAttachmentChunk(incoming())
             && incoming().ownerId == request.auth.uid
