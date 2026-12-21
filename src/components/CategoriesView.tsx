@@ -97,7 +97,7 @@ export const CategoriesView: React.FC<CategoriesViewProps> = ({
         <div>
           <h2 className="text-base sm:text-lg font-bold text-slate-900">Daftar Kategori</h2>
           <p className="text-xs text-slate-500">
-            Kelola kategori barang untuk KDKMP GLAGAHARUM
+            Kelola kategori barang untuk KDKMP LAJUK
           </p>
         </div>
         {!isReadOnly && (
