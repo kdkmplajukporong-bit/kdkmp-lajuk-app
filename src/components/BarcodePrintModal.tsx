@@ -224,7 +224,7 @@ export const BarcodePrintModal: React.FC<BarcodePrintModalProps> = ({
                     className="bg-white border border-slate-300 rounded-xl p-2.5 text-center break-inside-avoid"
                   >
                     <p className="text-[11px] font-bold text-slate-900 truncate">
-                      KDKMP GLAGAHARUM
+                      KDKMP LAJUK
                     </p>
                     <p className="text-xs font-semibold text-slate-800 truncate mt-0.5">
                       {item.name}
