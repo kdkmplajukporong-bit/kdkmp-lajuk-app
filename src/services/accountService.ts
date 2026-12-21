@@ -25,7 +25,7 @@ import { handleFirestoreError, OperationType } from '../lib/firestoreError';
 import { AccountAccess } from '../types';
 
 export const DEACTIVATED_ACCOUNT_MESSAGE =
-  'Maaf, akun ini telah dinonaktifkan. Hubungi pengurus KDKMP Glagaharum.';
+  'Maaf, akun ini telah dinonaktifkan. Hubungi pengurus KDKMP Lajuk.';
 
 const SECONDARY_APP_NAME = 'kdkmp-account-creator';
 
