@@ -1,6 +1,6 @@
 import { Timestamp } from 'firebase/firestore';
 
-export type TabId = 'dashboard' | 'barang' | 'kategori' | 'penjualan' | 'penerimaan' | 'tutup_kas' | 'rekap_excel';
+export type TabId = 'dashboard' | 'barang' | 'kategori' | 'penjualan' | 'penerimaan' | 'tutup_kas' | 'rekap_excel' | 'laporan_manager';
 
 export const STORE_ID = 'kdkmp-glagaharum';
 export const ADMIN_EMAIL = 'pradanaical@gmail.com';

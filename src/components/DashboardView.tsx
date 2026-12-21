@@ -3,6 +3,7 @@ import {
   AlertTriangle,
   ArrowRight,
   Boxes,
+  FileBarChart2,
   FileSpreadsheet,
   Package,
   Plus,
@@ -23,6 +24,7 @@ import { Product, Sale, TabId } from '../types';
 interface DashboardViewProps {
   products: Product[];
   sales: Sale[];
+  isAdmin?: boolean;
   isReadOnly?: boolean;
   onNavigate: (tab: TabId) => void;
   onAddProduct: () => void;
@@ -32,6 +34,7 @@ interface DashboardViewProps {
 export const DashboardView: React.FC<DashboardViewProps> = ({
   products,
   sales,
+  isAdmin = false,
   isReadOnly = false,
   onNavigate,
   onAddProduct,
@@ -111,30 +114,58 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
         </div>
       </div>
 
-      {/* Shortcut Menu: Rekap Penjualan Excel */}
-      <button
-        type="button"
-        onClick={() => onNavigate('rekap_excel')}
-        className="w-full bg-white border border-slate-200 hover:border-red-300 rounded-2xl p-4 flex items-center justify-between gap-3 text-left transition-colors shadow-xs"
-      >
-        <div className="flex items-center gap-3 min-w-0">
-          <div className="w-10 h-10 rounded-xl bg-red-50 text-red-600 flex items-center justify-center shrink-0">
-            <FileSpreadsheet className="w-5 h-5" />
+      {/* Shortcut Menus: Rekap Penjualan Excel & Laporan Manager (Admin Only) */}
+      <div className={`grid grid-cols-1 gap-3 ${isAdmin && !isReadOnly ? 'lg:grid-cols-2' : ''}`}>
+        <button
+          type="button"
+          onClick={() => onNavigate('rekap_excel')}
+          className="w-full bg-white border border-slate-200 hover:border-red-300 rounded-2xl p-4 flex items-center justify-between gap-3 text-left transition-colors shadow-xs"
+        >
+          <div className="flex items-center gap-3 min-w-0">
+            <div className="w-10 h-10 rounded-xl bg-red-50 text-red-600 flex items-center justify-center shrink-0">
+              <FileSpreadsheet className="w-5 h-5" />
+            </div>
+            <div className="min-w-0">
+              <p className="text-sm font-extrabold text-slate-900 truncate">
+                Rekap Penjualan Excel
+              </p>
+              <p className="text-xs text-slate-500 mt-0.5 truncate">
+                Download laporan bulanan 1 bulan (.xlsx asli, 3 sheet)
+              </p>
+            </div>
           </div>
-          <div className="min-w-0">
-            <p className="text-sm font-extrabold text-slate-900 truncate">
-              Rekap Penjualan Excel
-            </p>
-            <p className="text-xs text-slate-500 mt-0.5 truncate">
-              Download laporan bulanan 1 bulan (.xlsx asli, 3 sheet)
-            </p>
-          </div>
-        </div>
-        <span className="shrink-0 min-h-[36px] px-3 rounded-xl bg-red-600 text-white text-xs font-bold inline-flex items-center gap-1">
-          <span>Buka</span>
-          <ArrowRight className="w-3.5 h-3.5" />
-        </span>
-      </button>
+          <span className="shrink-0 min-h-[36px] px-3 rounded-xl bg-red-600 text-white text-xs font-bold inline-flex items-center gap-1">
+            <span>Buka</span>
+            <ArrowRight className="w-3.5 h-3.5" />
+          </span>
+        </button>
+
+        {isAdmin && !isReadOnly && (
+          <button
+            type="button"
+            onClick={() => onNavigate('laporan_manager')}
+            className="w-full bg-white border border-red-200 hover:border-red-400 rounded-2xl p-4 flex items-center justify-between gap-3 text-left transition-colors shadow-xs"
+          >
+            <div className="flex items-center gap-3 min-w-0">
+              <div className="w-10 h-10 rounded-xl bg-red-600 text-white flex items-center justify-center shrink-0">
+                <FileBarChart2 className="w-5 h-5" />
+              </div>
+              <div className="min-w-0">
+                <p className="text-sm font-extrabold text-slate-900 truncate">
+                  Laporan Manager
+                </p>
+                <p className="text-xs text-slate-500 mt-0.5 truncate">
+                  Khusus Admin · 5 sheet lengkap tanpa modal &amp; laba
+                </p>
+              </div>
+            </div>
+            <span className="shrink-0 min-h-[36px] px-3 rounded-xl bg-slate-900 text-white text-xs font-bold inline-flex items-center gap-1">
+              <span>Buka</span>
+              <ArrowRight className="w-3.5 h-3.5" />
+            </span>
+          </button>
+        )}
+      </div>
 
       {/* 4 Primary KPI Cards */}
       <div className="grid grid-cols-2 lg:grid-cols-4 gap-3 sm:gap-4">

@@ -26,6 +26,7 @@ import { DashboardView } from './components/DashboardView';
 import { ErrorBoundary } from './components/ErrorBoundary';
 import { EmailVerificationView, LoginView } from './components/LoginView';
 import { GoodsReceiptView } from './components/GoodsReceiptView';
+import { ManagerReportView } from './components/ManagerReportView';
 import { MonthlySalesExportView } from './components/MonthlySalesExportView';
 import { ProductFormModal } from './components/ProductFormModal';
 import { ProductsView } from './components/ProductsView';
@@ -630,6 +631,7 @@ function AppContent() {
                   <DashboardView
                     products={products}
                     sales={sales}
+                    isAdmin={isAdmin && !isViewer}
                     isReadOnly={isViewer}
                     onNavigate={setActiveTab}
                     onAddProduct={() => {
@@ -734,6 +736,37 @@ function AppContent() {
                     onBack={() => setActiveTab('dashboard')}
                     onNotify={notify}
                   />
+                )}
+
+                {activeTab === 'laporan_manager' && (
+                  isAdmin && !isViewer ? (
+                    <ManagerReportView
+                      user={user}
+                      isStoreAuthorized={isStoreAuthorized}
+                      sales={sales}
+                      products={products}
+                      receipts={receipts}
+                      cashClosings={cashClosings}
+                      onBack={() => setActiveTab('dashboard')}
+                      onNotify={notify}
+                    />
+                  ) : (
+                    <div className="bg-white border border-red-200 rounded-2xl p-6 text-center space-y-2">
+                      <p className="text-sm font-extrabold text-red-700">
+                        Akses Ditolak
+                      </p>
+                      <p className="text-xs text-slate-600">
+                        Laporan Manager hanya dapat dibuka oleh akun Admin / Manager.
+                      </p>
+                      <button
+                        type="button"
+                        onClick={() => setActiveTab('dashboard')}
+                        className="mt-2 min-h-[40px] px-4 rounded-xl bg-red-600 text-white text-xs font-bold"
+                      >
+                        Kembali ke Dashboard
+                      </button>
+                    </div>
+                  )
                 )}
               </>
             )}
