@@ -4,13 +4,13 @@ export const SplashScreen: React.FC = () => {
   return (
     <div
       role="status"
-      aria-label="Memuat aplikasi KDKMP Glagaharum"
+      aria-label="Memuat aplikasi KDKMP LAJUK"
       className="fixed inset-0 z-[100] bg-white flex flex-col items-center justify-center px-6 text-center"
     >
       <div className="w-56 h-56 sm:w-64 sm:h-64 flex items-center justify-center mb-6">
         <img
           src="/logo-kdkmp.png"
-          alt="Logo KDKMP Glagaharum"
+          alt="Logo KDKMP LAJUK"
           className="w-full h-full object-contain rounded-full select-none"
           draggable={false}
         />
@@ -20,7 +20,7 @@ export const SplashScreen: React.FC = () => {
         Koperasi Desa Merah Putih
       </h1>
       <p className="text-base sm:text-lg font-bold text-red-600 mt-1">
-        Glagaharum
+        LAJUK
       </p>
 
       <div
