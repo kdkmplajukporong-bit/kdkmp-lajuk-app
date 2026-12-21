@@ -137,6 +137,11 @@
         "hargaJual": {
           "type": "number"
         },
+        "unit": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 30
+        },
         "storeId": {
           "type": "string",
           "maxLength": 64,
@@ -255,6 +260,172 @@
         "updatedAt"
       ]
     },
+    "GoodsReceipt": {
+      "title": "GoodsReceipt",
+      "description": "Goods receipt / delivery note header record",
+      "type": "object",
+      "properties": {
+        "receiptDate": { "type": "string", "minLength": 10, "maxLength": 10 },
+        "supplierName": { "type": "string", "minLength": 1, "maxLength": 150 },
+        "receiptNumber": { "type": "string", "minLength": 1, "maxLength": 100 },
+        "note": { "type": "string", "maxLength": 500 },
+        "itemCount": { "type": "integer" },
+        "totalQty": { "type": "integer" },
+        "totalAmount": { "type": "number" },
+        "attachmentCount": { "type": "integer" },
+        "status": { "type": "string", "enum": ["active", "cancelled"] },
+        "createdByName": { "type": "string", "minLength": 1, "maxLength": 100 },
+        "cancelledByName": { "type": "string", "maxLength": 100 },
+        "cancelReason": { "type": "string", "maxLength": 250 },
+        "cancelledAt": { "type": "string", "format": "date-time" },
+        "storeId": { "type": "string", "maxLength": 64, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "ownerId": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": [
+        "receiptDate",
+        "supplierName",
+        "receiptNumber",
+        "note",
+        "itemCount",
+        "totalQty",
+        "totalAmount",
+        "attachmentCount",
+        "status",
+        "createdByName",
+        "storeId",
+        "ownerId",
+        "createdAt",
+        "updatedAt"
+      ]
+    },
+    "GoodsReceiptItem": {
+      "title": "GoodsReceiptItem",
+      "description": "Single product line item belonging to a goods receipt",
+      "type": "object",
+      "properties": {
+        "receiptId": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "productId": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "productName": { "type": "string", "minLength": 1, "maxLength": 150 },
+        "barcode": { "type": "string", "maxLength": 64 },
+        "category": { "type": "string", "maxLength": 80 },
+        "unit": { "type": "string", "minLength": 1, "maxLength": 30 },
+        "qty": { "type": "integer" },
+        "hargaBeli": { "type": "number" },
+        "subtotal": { "type": "number" },
+        "stockBefore": { "type": "integer" },
+        "stockAfter": { "type": "integer" },
+        "isNewProduct": { "type": "boolean" },
+        "storeId": { "type": "string", "maxLength": 64, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "ownerId": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": [
+        "receiptId",
+        "productId",
+        "productName",
+        "barcode",
+        "category",
+        "unit",
+        "qty",
+        "hargaBeli",
+        "subtotal",
+        "stockBefore",
+        "stockAfter",
+        "isNewProduct",
+        "storeId",
+        "ownerId",
+        "createdAt",
+        "updatedAt"
+      ]
+    },
+    "GoodsReceiptAttachment": {
+      "title": "GoodsReceiptAttachment",
+      "description": "Metadata for an uploaded photo or PDF delivery note attachment",
+      "type": "object",
+      "properties": {
+        "receiptId": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "name": { "type": "string", "minLength": 1, "maxLength": 180 },
+        "mimeType": { "type": "string", "minLength": 1, "maxLength": 100 },
+        "size": { "type": "integer" },
+        "chunkCount": { "type": "integer" },
+        "storeId": { "type": "string", "maxLength": 64, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "ownerId": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": [
+        "receiptId",
+        "name",
+        "mimeType",
+        "size",
+        "chunkCount",
+        "storeId",
+        "ownerId",
+        "createdAt",
+        "updatedAt"
+      ]
+    },
+    "GoodsReceiptAttachmentChunk": {
+      "title": "GoodsReceiptAttachmentChunk",
+      "description": "Base64 chunk payload for a delivery note attachment stored under Firestore 1MB doc cap",
+      "type": "object",
+      "properties": {
+        "index": { "type": "integer" },
+        "data": { "type": "string", "minLength": 1, "maxLength": 750000 },
+        "storeId": { "type": "string", "maxLength": 64, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "ownerId": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["index", "data", "storeId", "ownerId", "createdAt"]
+    },
+    "StockMutation": {
+      "title": "StockMutation",
+      "description": "Immutable stock mutation audit entry linked to a goods receipt or cancellation",
+      "type": "object",
+      "properties": {
+        "receiptDate": { "type": "string", "minLength": 10, "maxLength": 10 },
+        "productId": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "productName": { "type": "string", "minLength": 1, "maxLength": 150 },
+        "barcode": { "type": "string", "maxLength": 64 },
+        "unit": { "type": "string", "minLength": 1, "maxLength": 30 },
+        "type": { "type": "string", "enum": ["receipt", "receipt_cancel"] },
+        "qtyChange": { "type": "integer" },
+        "qtyAbs": { "type": "integer" },
+        "stockBefore": { "type": "integer" },
+        "stockAfter": { "type": "integer" },
+        "receiptId": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "receiptNumber": { "type": "string", "minLength": 1, "maxLength": 100 },
+        "supplierName": { "type": "string", "minLength": 1, "maxLength": 150 },
+        "createdByName": { "type": "string", "minLength": 1, "maxLength": 100 },
+        "storeId": { "type": "string", "maxLength": 64, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "ownerId": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": [
+        "receiptDate",
+        "productId",
+        "productName",
+        "barcode",
+        "unit",
+        "type",
+        "qtyChange",
+        "qtyAbs",
+        "stockBefore",
+        "stockAfter",
+        "receiptId",
+        "receiptNumber",
+        "supplierName",
+        "createdByName",
+        "storeId",
+        "ownerId",
+        "createdAt",
+        "updatedAt"
+      ]
+    },
     "UserMeta": {
       "title": "UserMeta",
       "description": "Initialization marker to guard one-time category seeding per user",
@@ -291,6 +462,26 @@
     "/sales/{saleId}": {
       "schema": { "$ref": "#/entities/Sale" },
       "description": "Sales transactions for KDKMP GLAGAHARUM"
+    },
+    "/goodsReceipts/{receiptId}": {
+      "schema": { "$ref": "#/entities/GoodsReceipt" },
+      "description": "Goods receipts / delivery notes header records"
+    },
+    "/goodsReceipts/{receiptId}/items/{itemId}": {
+      "schema": { "$ref": "#/entities/GoodsReceiptItem" },
+      "description": "Line items for a goods receipt"
+    },
+    "/goodsReceipts/{receiptId}/attachments/{attachmentId}": {
+      "schema": { "$ref": "#/entities/GoodsReceiptAttachment" },
+      "description": "Uploaded photo/PDF metadata for a goods receipt"
+    },
+    "/goodsReceipts/{receiptId}/attachments/{attachmentId}/chunks/{chunkId}": {
+      "schema": { "$ref": "#/entities/GoodsReceiptAttachmentChunk" },
+      "description": "Chunked base64 payload for delivery note attachments"
+    },
+    "/stockMutations/{mutationId}": {
+      "schema": { "$ref": "#/entities/StockMutation" },
+      "description": "Immutable stock mutation ledger for goods receipts and cancellations"
     },
     "/userMeta/{userId}": {
       "schema": { "$ref": "#/entities/UserMeta" },

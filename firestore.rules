@@ -88,12 +88,13 @@ service cloud.firestore {
         && data.keys().hasOnly([
           'name', 'barcode', 'category', 'isiPerKarton',
           'stokGudang', 'stokDisplay', 'minStok',
-          'hargaBeli', 'hargaJual', 'storeId', 'ownerId',
+          'hargaBeli', 'hargaJual', 'unit', 'storeId', 'ownerId',
           'createdAt', 'updatedAt'
         ])
         && data.name is string && data.name.size() >= 1 && data.name.size() <= 150
         && data.barcode is string && data.barcode.size() >= 1 && data.barcode.size() <= 64
         && data.category is string && data.category.size() >= 1 && data.category.size() <= 80
+        && (!('unit' in data) || (data.unit is string && data.unit.size() >= 1 && data.unit.size() <= 30))
         && data.isiPerKarton is int && data.isiPerKarton >= 1 && data.isiPerKarton <= 100000
         && data.stokGudang is int && data.stokGudang >= 0 && data.stokGudang <= 10000000
         && data.stokDisplay is int && data.stokDisplay >= 0 && data.stokDisplay <= 10000000
@@ -128,6 +129,130 @@ service cloud.firestore {
         && data.profit is number && data.profit >= -100000000000 && data.profit <= 100000000000
         && data.note is string && data.note.size() <= 250
         && data.cashierName is string && data.cashierName.size() >= 1 && data.cashierName.size() <= 100
+        && data.storeId is string && data.storeId == 'kdkmp-glagaharum'
+        && isValidId(data.ownerId)
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidGoodsReceipt(data) {
+      return data.keys().hasAll([
+          'receiptDate', 'supplierName', 'receiptNumber', 'note',
+          'itemCount', 'totalQty', 'totalAmount', 'attachmentCount',
+          'status', 'createdByName', 'storeId', 'ownerId',
+          'createdAt', 'updatedAt'
+        ])
+        && data.keys().hasOnly([
+          'receiptDate', 'supplierName', 'receiptNumber', 'note',
+          'itemCount', 'totalQty', 'totalAmount', 'attachmentCount',
+          'status', 'createdByName', 'cancelledByName', 'cancelReason', 'cancelledAt',
+          'storeId', 'ownerId', 'createdAt', 'updatedAt'
+        ])
+        && data.receiptDate is string && data.receiptDate.size() == 10 && data.receiptDate.matches('^\\d{4}-\\d{2}-\\d{2}$')
+        && data.supplierName is string && data.supplierName.size() >= 1 && data.supplierName.size() <= 150
+        && data.receiptNumber is string && data.receiptNumber.size() >= 1 && data.receiptNumber.size() <= 100
+        && data.note is string && data.note.size() <= 500
+        && data.itemCount is int && data.itemCount >= 1 && data.itemCount <= 200
+        && data.totalQty is int && data.totalQty >= 1 && data.totalQty <= 10000000
+        && data.totalAmount is number && data.totalAmount >= 0 && data.totalAmount <= 100000000000
+        && data.attachmentCount is int && data.attachmentCount >= 0 && data.attachmentCount <= 5
+        && data.status in ['active', 'cancelled']
+        && data.createdByName is string && data.createdByName.size() >= 1 && data.createdByName.size() <= 100
+        && (!('cancelledByName' in data) || (data.cancelledByName is string && data.cancelledByName.size() >= 1 && data.cancelledByName.size() <= 100))
+        && (!('cancelReason' in data) || (data.cancelReason is string && data.cancelReason.size() <= 250))
+        && (!('cancelledAt' in data) || data.cancelledAt is timestamp)
+        && data.storeId is string && data.storeId == 'kdkmp-glagaharum'
+        && isValidId(data.ownerId)
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidGoodsReceiptItem(data, receiptId) {
+      return data.keys().hasAll([
+          'receiptId', 'productId', 'productName', 'barcode', 'category',
+          'unit', 'qty', 'hargaBeli', 'subtotal', 'stockBefore', 'stockAfter',
+          'isNewProduct', 'storeId', 'ownerId', 'createdAt', 'updatedAt'
+        ])
+        && data.keys().hasOnly([
+          'receiptId', 'productId', 'productName', 'barcode', 'category',
+          'unit', 'qty', 'hargaBeli', 'subtotal', 'stockBefore', 'stockAfter',
+          'isNewProduct', 'storeId', 'ownerId', 'createdAt', 'updatedAt'
+        ])
+        && isValidId(data.receiptId) && data.receiptId == receiptId
+        && isValidId(data.productId)
+        && data.productName is string && data.productName.size() >= 1 && data.productName.size() <= 150
+        && data.barcode is string && data.barcode.size() <= 64
+        && data.category is string && data.category.size() >= 1 && data.category.size() <= 80
+        && data.unit is string && data.unit.size() >= 1 && data.unit.size() <= 30
+        && data.qty is int && data.qty >= 1 && data.qty <= 10000000
+        && data.hargaBeli is number && data.hargaBeli >= 0 && data.hargaBeli <= 1000000000
+        && data.subtotal is number && data.subtotal >= 0 && data.subtotal <= 100000000000
+        && data.stockBefore is int && data.stockBefore >= 0 && data.stockBefore <= 10000000
+        && data.stockAfter is int && data.stockAfter >= 0 && data.stockAfter <= 10000000
+        && data.isNewProduct is bool
+        && data.storeId is string && data.storeId == 'kdkmp-glagaharum'
+        && isValidId(data.ownerId)
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidGoodsReceiptAttachment(data, receiptId) {
+      return data.keys().hasAll([
+          'receiptId', 'name', 'mimeType', 'size', 'chunkCount',
+          'storeId', 'ownerId', 'createdAt', 'updatedAt'
+        ])
+        && data.keys().hasOnly([
+          'receiptId', 'name', 'mimeType', 'size', 'chunkCount',
+          'storeId', 'ownerId', 'createdAt', 'updatedAt'
+        ])
+        && isValidId(data.receiptId) && data.receiptId == receiptId
+        && data.name is string && data.name.size() >= 1 && data.name.size() <= 180
+        && data.mimeType is string && data.mimeType.size() >= 1 && data.mimeType.size() <= 100
+        && data.size is int && data.size >= 1 && data.size <= 5000000
+        && data.chunkCount is int && data.chunkCount >= 1 && data.chunkCount <= 12
+        && data.storeId is string && data.storeId == 'kdkmp-glagaharum'
+        && isValidId(data.ownerId)
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidAttachmentChunk(data) {
+      return data.keys().hasAll(['index', 'data', 'storeId', 'ownerId', 'createdAt'])
+        && data.keys().hasOnly(['index', 'data', 'storeId', 'ownerId', 'createdAt'])
+        && data.index is int && data.index >= 0 && data.index < 12
+        && data.data is string && data.data.size() >= 1 && data.data.size() <= 750000
+        && data.storeId is string && data.storeId == 'kdkmp-glagaharum'
+        && isValidId(data.ownerId)
+        && data.createdAt is timestamp;
+    }
+
+    function isValidStockMutation(data) {
+      return data.keys().hasAll([
+          'receiptDate', 'productId', 'productName', 'barcode', 'unit',
+          'type', 'qtyChange', 'qtyAbs', 'stockBefore', 'stockAfter',
+          'receiptId', 'receiptNumber', 'supplierName', 'createdByName',
+          'storeId', 'ownerId', 'createdAt', 'updatedAt'
+        ])
+        && data.keys().hasOnly([
+          'receiptDate', 'productId', 'productName', 'barcode', 'unit',
+          'type', 'qtyChange', 'qtyAbs', 'stockBefore', 'stockAfter',
+          'receiptId', 'receiptNumber', 'supplierName', 'createdByName',
+          'storeId', 'ownerId', 'createdAt', 'updatedAt'
+        ])
+        && data.receiptDate is string && data.receiptDate.size() == 10 && data.receiptDate.matches('^\\d{4}-\\d{2}-\\d{2}$')
+        && isValidId(data.productId)
+        && data.productName is string && data.productName.size() >= 1 && data.productName.size() <= 150
+        && data.barcode is string && data.barcode.size() <= 64
+        && data.unit is string && data.unit.size() >= 1 && data.unit.size() <= 30
+        && data.type in ['receipt', 'receipt_cancel']
+        && data.qtyChange is int && data.qtyChange >= -10000000 && data.qtyChange <= 10000000
+        && data.qtyAbs is int && data.qtyAbs >= 1 && data.qtyAbs <= 10000000
+        && data.stockBefore is int && data.stockBefore >= 0 && data.stockBefore <= 10000000
+        && data.stockAfter is int && data.stockAfter >= 0 && data.stockAfter <= 10000000
+        && isValidId(data.receiptId)
+        && data.receiptNumber is string && data.receiptNumber.size() >= 1 && data.receiptNumber.size() <= 100
+        && data.supplierName is string && data.supplierName.size() >= 1 && data.supplierName.size() <= 150
+        && data.createdByName is string && data.createdByName.size() >= 1 && data.createdByName.size() <= 100
         && data.storeId is string && data.storeId == 'kdkmp-glagaharum'
         && isValidId(data.ownerId)
         && data.createdAt is timestamp
@@ -241,10 +366,13 @@ service cloud.firestore {
           incoming().diff(existing()).affectedKeys().hasOnly([
             'name', 'barcode', 'category', 'isiPerKarton',
             'stokGudang', 'stokDisplay', 'minStok',
-            'hargaBeli', 'hargaJual', 'updatedAt'
+            'hargaBeli', 'hargaJual', 'unit', 'updatedAt'
           ]) ||
           incoming().diff(existing()).affectedKeys().hasOnly([
             'stokGudang', 'stokDisplay', 'updatedAt'
+          ]) ||
+          incoming().diff(existing()).affectedKeys().hasOnly([
+            'stokGudang', 'hargaBeli', 'updatedAt'
           ])
         );
       allow delete: if isVerifiedUser()
@@ -276,6 +404,97 @@ service cloud.firestore {
       allow delete: if isVerifiedUser()
         && isValidId(saleId)
         && (existing().ownerId == request.auth.uid || isAdmin());
+    }
+
+    // Goods Receipts (Penerimaan Barang)
+    match /goodsReceipts/{receiptId} {
+      allow get: if isVerifiedUser() && isValidId(receiptId)
+        && (existing().ownerId == request.auth.uid || isStoreAuthorized());
+      allow list: if isVerifiedUser()
+        && (resource.data.ownerId == request.auth.uid || (isStoreAuthorized() && resource.data.storeId == 'kdkmp-glagaharum'));
+      allow create: if isVerifiedUser()
+        && isValidId(receiptId)
+        && isValidGoodsReceipt(incoming())
+        && incoming().status == 'active'
+        && incoming().ownerId == request.auth.uid
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time;
+      allow update: if isAdmin()
+        && isValidId(receiptId)
+        && isValidGoodsReceipt(incoming())
+        && existing().status == 'active'
+        && incoming().status == 'cancelled'
+        && incoming().ownerId == existing().ownerId
+        && incoming().storeId == existing().storeId
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time
+        && incoming().cancelledAt == request.time
+        && incoming().diff(existing()).affectedKeys().hasOnly([
+          'status', 'cancelledByName', 'cancelReason', 'cancelledAt', 'updatedAt'
+        ]);
+      allow delete: if false;
+
+      // Line Items Subcollection
+      match /items/{itemId} {
+        allow get: if isVerifiedUser() && isValidId(receiptId) && isValidId(itemId)
+          && (existing().ownerId == request.auth.uid || isStoreAuthorized());
+        allow list: if isVerifiedUser() && isValidId(receiptId)
+          && (resource.data.ownerId == request.auth.uid || (isStoreAuthorized() && resource.data.storeId == 'kdkmp-glagaharum'));
+        allow create: if isVerifiedUser()
+          && isValidId(receiptId) && isValidId(itemId)
+          && isValidGoodsReceiptItem(incoming(), receiptId)
+          && incoming().ownerId == request.auth.uid
+          && incoming().createdAt == request.time
+          && incoming().updatedAt == request.time
+          && existsAfter(/databases/$(database)/documents/goodsReceipts/$(receiptId));
+        allow update, delete: if false;
+      }
+
+      // Attachments Metadata Subcollection
+      match /attachments/{attachmentId} {
+        allow get: if isVerifiedUser() && isValidId(receiptId) && isValidId(attachmentId)
+          && (existing().ownerId == request.auth.uid || isStoreAuthorized());
+        allow list: if isVerifiedUser() && isValidId(receiptId)
+          && (resource.data.ownerId == request.auth.uid || (isStoreAuthorized() && resource.data.storeId == 'kdkmp-glagaharum'));
+        allow create: if isVerifiedUser()
+          && isValidId(receiptId) && isValidId(attachmentId)
+          && isValidGoodsReceiptAttachment(incoming(), receiptId)
+          && incoming().ownerId == request.auth.uid
+          && incoming().createdAt == request.time
+          && incoming().updatedAt == request.time
+          && exists(/databases/$(database)/documents/goodsReceipts/$(receiptId));
+        allow update, delete: if false;
+
+        // Attachment Base64 Chunks Subcollection
+        match /chunks/{chunkId} {
+          allow get: if isVerifiedUser() && isValidId(receiptId) && isValidId(attachmentId) && isValidId(chunkId)
+            && (existing().ownerId == request.auth.uid || isStoreAuthorized());
+          allow list: if isVerifiedUser() && isValidId(receiptId) && isValidId(attachmentId)
+            && (resource.data.ownerId == request.auth.uid || (isStoreAuthorized() && resource.data.storeId == 'kdkmp-glagaharum'));
+          allow create: if isVerifiedUser()
+            && isValidId(receiptId) && isValidId(attachmentId) && isValidId(chunkId)
+            && isValidAttachmentChunk(incoming())
+            && incoming().ownerId == request.auth.uid
+            && incoming().createdAt == request.time
+            && existsAfter(/databases/$(database)/documents/goodsReceipts/$(receiptId)/attachments/$(attachmentId));
+          allow update, delete: if false;
+        }
+      }
+    }
+
+    // Stock Mutations Ledger (Immutable Audit Trail)
+    match /stockMutations/{mutationId} {
+      allow get: if isVerifiedUser() && isValidId(mutationId)
+        && (existing().ownerId == request.auth.uid || isStoreAuthorized());
+      allow list: if isVerifiedUser()
+        && (resource.data.ownerId == request.auth.uid || (isStoreAuthorized() && resource.data.storeId == 'kdkmp-glagaharum'));
+      allow create: if isVerifiedUser()
+        && isValidId(mutationId)
+        && isValidStockMutation(incoming())
+        && incoming().ownerId == request.auth.uid
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time;
+      allow update, delete: if false;
     }
 
     // User Initialization Sentinel

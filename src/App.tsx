@@ -2,6 +2,7 @@ import React, { useCallback, useEffect, useState } from 'react';
 import { onAuthStateChanged, signOut, User } from 'firebase/auth';
 import {
   CheckCircle2,
+  ClipboardCheck,
   Info,
   Layers,
   LayoutDashboard,
@@ -18,6 +19,7 @@ import { CategoriesView } from './components/CategoriesView';
 import { DashboardView } from './components/DashboardView';
 import { ErrorBoundary } from './components/ErrorBoundary';
 import { EmailVerificationView, LoginView } from './components/LoginView';
+import { GoodsReceiptView } from './components/GoodsReceiptView';
 import { ProductFormModal } from './components/ProductFormModal';
 import { ProductsView } from './components/ProductsView';
 import { PWAInstallButton } from './components/PWAInstallButton';
@@ -42,7 +44,8 @@ import {
   updateCategory,
   updateProduct,
 } from './services/storeService';
-import { Category, Product, Sale, StockSource, TabId, ToastMessage } from './types';
+import { subscribeGoodsReceipts } from './services/goodsReceiptService';
+import { Category, GoodsReceipt, Product, Sale, StockSource, TabId, ToastMessage } from './types';
 
 function AppContent() {
   const [authReady, setAuthReady] = useState(false);
@@ -55,6 +58,7 @@ function AppContent() {
   const [products, setProducts] = useState<Product[]>([]);
   const [categories, setCategories] = useState<Category[]>([]);
   const [sales, setSales] = useState<Sale[]>([]);
+  const [receipts, setReceipts] = useState<GoodsReceipt[]>([]);
   const [dataLoading, setDataLoading] = useState(false);
   const [asyncError, setAsyncError] = useState<Error | null>(null);
 
@@ -111,6 +115,7 @@ function AppContent() {
       setProducts([]);
       setCategories([]);
       setSales([]);
+      setReceipts([]);
       setIsStoreAuthorized(false);
       return;
     }
@@ -119,6 +124,7 @@ function AppContent() {
     let unsubCats: (() => void) | undefined;
     let unsubProds: (() => void) | undefined;
     let unsubSales: (() => void) | undefined;
+    let unsubReceipts: (() => void) | undefined;
 
     const init = async () => {
       setDataLoading(true);
@@ -149,6 +155,12 @@ function AppContent() {
           (items) => setSales(items),
           (err) => setAsyncError(err)
         );
+        unsubReceipts = subscribeGoodsReceipts(
+          user,
+          authorized,
+          (items) => setReceipts(items),
+          (err) => setAsyncError(err)
+        );
       } catch (err) {
         if (!cancelled && err instanceof Error) {
           setAsyncError(err);
@@ -163,6 +175,7 @@ function AppContent() {
       unsubCats?.();
       unsubProds?.();
       unsubSales?.();
+      unsubReceipts?.();
     };
   }, [authReady, user, verificationTick]);
 
@@ -369,6 +382,17 @@ function AppContent() {
                     onNotify={notify}
                   />
                 )}
+
+                {activeTab === 'penerimaan' && (
+                  <GoodsReceiptView
+                    user={user}
+                    isStoreAuthorized={isStoreAuthorized}
+                    products={products}
+                    categories={categories}
+                    receipts={receipts}
+                    onNotify={notify}
+                  />
+                )}
               </>
             )}
           </main>
@@ -378,13 +402,14 @@ function AppContent() {
             aria-label="Navigasi utama"
             className="fixed bottom-0 left-0 right-0 z-40 bg-white/95 backdrop-blur-md border-t border-slate-200 pb-safe no-print"
           >
-            <div className="max-w-5xl mx-auto grid grid-cols-4 h-[60px]">
+            <div className="max-w-5xl mx-auto grid grid-cols-5 h-[60px]">
               {(
                 [
                   { id: 'dashboard', label: 'Dashboard', icon: LayoutDashboard },
                   { id: 'barang', label: 'Barang', icon: Package },
                   { id: 'kategori', label: 'Kategori', icon: Layers },
                   { id: 'penjualan', label: 'Penjualan', icon: ShoppingBag },
+                  { id: 'penerimaan', label: 'Penerimaan', icon: ClipboardCheck },
                 ] as const
               ).map((tab) => {
                 const Icon = tab.icon;
