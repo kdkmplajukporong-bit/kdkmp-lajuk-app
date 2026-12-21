@@ -1,5 +1,5 @@
 {
-  "name": "KDKMP GLAGAHARUM - Stok Barang",
+  "name": "KDKMP LAJUK - Stok Barang",
   "description": "Aplikasi manajemen stok barang, kategori, barcode, stok opname Excel, dan penjualan untuk KDKMP GLAGAHARUM.",
   "requestFramePermissions": ["camera"],
   "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
