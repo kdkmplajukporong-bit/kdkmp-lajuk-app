@@ -2,7 +2,7 @@ const PREVIEW_WELCOME_SPOKEN_KEY = 'kdkmp_preview_welcome_spoken';
 const PREVIEW_VOICE_MUTED_KEY = 'kdkmp_preview_voice_muted';
 
 export const WELCOME_AUDIO_URL =
-  'https://raw.githubusercontent.com/pradanaical/KDKMP-GLAGAHARUM/main/selamat-datang.mp4';
+  'https://raw.githubusercontent.com/kdkmplajukporong-bit/kdkmp-lajuk-app/main/public/VID-20261222-WA0000.mp4';
 
 let activeAudio: HTMLAudioElement | null = null;
 
