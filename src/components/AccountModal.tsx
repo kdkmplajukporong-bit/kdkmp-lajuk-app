@@ -271,7 +271,7 @@ export const AccountModal: React.FC<AccountModalProps> = ({
             <h3 className="text-base font-bold text-slate-900">
               {isAdmin ? 'Akun & Kelola Akses' : isPreviewSession ? 'Sesi Pratinjau' : 'Profil Akun'}
             </h3>
-            <p className="text-xs text-slate-500">KDKMP GLAGAHARUM</p>
+            <p className="text-xs text-slate-500">KDKMP LAJUK</p>
           </div>
           <button
             type="button"
