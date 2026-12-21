@@ -15,7 +15,13 @@ import { AlertCircle, ArrowLeft, CheckCircle2, Eye, EyeOff, Lock, LogOut, Mail, 
 import { isEmailAllowed, UNAUTHORIZED_EMAIL_MESSAGE } from '../config/allowedEmails';
 import { auth, firebaseProjectId } from '../firebase';
 import { DEACTIVATED_ACCOUNT_MESSAGE, getMyAccountAccess } from '../services/accountService';
-import { formatPreviewVisitorName, primePreviewSpeech } from '../lib/previewSpeech';
+import {
+  bicara,
+  clearPreviewWelcomeSpoken,
+  formatPreviewVisitorName,
+  isPreviewVoiceMuted,
+  markPreviewWelcomeSpoken,
+} from '../lib/previewSpeech';
 import { clearPreviewName, recordPreviewLog, savePreviewName } from '../services/previewService';
 import { ADMIN_EMAIL } from '../types';
 
@@ -178,6 +184,19 @@ export const LoginView: React.FC<LoginViewProps> = ({
     }
   };
 
+  const handleTestSpeech = () => {
+    setErrorMsg(null);
+    const cleanName = formatPreviewVisitorName(previewName);
+    if (!cleanName) {
+      setErrorMsg('Masukkan nama terlebih dahulu untuk mencoba suara.');
+      return;
+    }
+    const ok = bicara(cleanName);
+    if (!ok) {
+      onNotify('info', 'Suara Bahasa Indonesia tidak tersedia di perangkat ini.');
+    }
+  };
+
   const handlePreviewSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
     setErrorMsg(null);
@@ -191,7 +210,6 @@ export const LoginView: React.FC<LoginViewProps> = ({
       return;
     }
 
-    primePreviewSpeech();
     setPreviewLoading(true);
     try {
       savePreviewName(cleanName);
@@ -210,6 +228,7 @@ export const LoginView: React.FC<LoginViewProps> = ({
       onNotify('success', `Masuk Mode Pratinjau sebagai ${cleanName}.`);
     } catch (err) {
       clearPreviewName();
+      clearPreviewWelcomeSpoken();
       const code = (err as { code?: string })?.code || '';
       if (
         code === 'auth/admin-restricted-operation' ||
@@ -298,18 +317,27 @@ export const LoginView: React.FC<LoginViewProps> = ({
                   >
                     Masukkan Nama Anda
                   </label>
-                  <input
-                    id="preview-name-input"
-                    type="text"
-                    required
-                    minLength={3}
-                    maxLength={60}
-                    autoFocus
-                    value={previewName}
-                    onChange={(e) => setPreviewName(e.target.value)}
-                    placeholder="Contoh: Budi"
-                    className="w-full min-h-[48px] px-4 rounded-xl border border-slate-300 text-sm font-semibold focus:outline-none focus:ring-2 focus:ring-amber-400 focus:border-amber-400"
-                  />
+                  <div className="flex items-stretch gap-2">
+                    <input
+                      id="preview-name-input"
+                      type="text"
+                      required
+                      minLength={3}
+                      maxLength={60}
+                      autoFocus
+                      value={previewName}
+                      onChange={(e) => setPreviewName(e.target.value)}
+                      placeholder="Contoh: Bayu"
+                      className="flex-1 min-w-0 min-h-[48px] px-4 rounded-xl border border-slate-300 text-sm font-semibold focus:outline-none focus:ring-2 focus:ring-amber-400 focus:border-amber-400"
+                    />
+                    <button
+                      type="button"
+                      onClick={handleTestSpeech}
+                      className="shrink-0 min-h-[48px] px-3.5 rounded-xl border border-amber-400 bg-amber-50 hover:bg-amber-100 text-amber-950 text-xs font-extrabold whitespace-nowrap transition-colors"
+                    >
+                      🔊 Tes Suara
+                    </button>
+                  </div>
                   <p className="text-[11px] text-slate-500 mt-1">
                     Wajib diisi, minimal 3 huruf.
                   </p>
@@ -318,6 +346,14 @@ export const LoginView: React.FC<LoginViewProps> = ({
                 <button
                   type="submit"
                   disabled={previewLoading}
+                  onClick={() => {
+                    const cleanName = formatPreviewVisitorName(previewName);
+                    if (!cleanName || cleanName.length < 3) return;
+                    if (!isPreviewVoiceMuted()) {
+                      bicara(cleanName);
+                      markPreviewWelcomeSpoken();
+                    }
+                  }}
                   className="w-full min-h-[50px] bg-amber-400 hover:bg-amber-500 disabled:bg-amber-200 text-amber-950 font-extrabold text-sm rounded-xl inline-flex items-center justify-center gap-2 transition-colors shadow-xs"
                 >
                   <Eye className="w-4 h-4" />

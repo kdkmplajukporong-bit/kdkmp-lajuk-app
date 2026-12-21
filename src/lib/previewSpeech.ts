@@ -2,14 +2,6 @@ const PREVIEW_WELCOME_SPOKEN_KEY = 'kdkmp_preview_welcome_spoken';
 const PREVIEW_VOICE_MUTED_KEY = 'kdkmp_preview_voice_muted';
 const PREVIEW_VOICE_URI_KEY = 'kdkmp_preview_voice_uri';
 
-// Natural breathing pauses between the 3 welcome sentences (ms)
-const CHUNK_PAUSES_MS = [380, 420];
-
-let activePlaybackId = 0;
-let activePauseTimer: number | null = null;
-let activeVoicesListener: (() => void) | null = null;
-let activeVoicesTimer: number | null = null;
-
 export interface PreviewVoiceOption {
   uri: string;
   name: string;
@@ -29,20 +21,10 @@ export function formatPreviewVisitorName(raw: string): string {
     .join(' ');
 }
 
-export function buildPreviewWelcomeChunks(rawName: string): string[] {
-  const cleanName = formatPreviewVisitorName(rawName);
-  if (!cleanName) return [];
-  return [
-    `Selamat datang, ${cleanName}.`,
-    'Ini mode pratinjau Ka De Ka Em Pe, Glagaharum.',
-    'Silakan melihat-lihat, data tidak bisa diubah di mode ini.',
-  ];
-}
-
 export function buildPreviewWelcomeText(rawName: string): string {
   const cleanName = formatPreviewVisitorName(rawName);
   if (!cleanName) return '';
-  return `Selamat datang, ${cleanName}. Ini mode pratinjau KDKMP Glagaharum. Silakan melihat-lihat, data tidak bisa diubah di mode ini.`;
+  return `Selamat datang, ${cleanName}. Ini mode pratinjau Ka De Ka Em Pe Glagaharum.`;
 }
 
 export function isSpeechSupported(): boolean {
@@ -111,28 +93,15 @@ export function markPreviewWelcomeSpoken(): void {
   }
 }
 
-function clearPendingTimers(): void {
-  if (activePauseTimer !== null) {
-    window.clearTimeout(activePauseTimer);
-    activePauseTimer = null;
-  }
-  if (activeVoicesTimer !== null) {
-    window.clearTimeout(activeVoicesTimer);
-    activeVoicesTimer = null;
-  }
-  if (activeVoicesListener && isSpeechSupported()) {
-    try {
-      window.speechSynthesis.removeEventListener('voiceschanged', activeVoicesListener);
-    } catch {
-      // Ignore listener removal errors
-    }
-    activeVoicesListener = null;
+export function clearPreviewWelcomeSpoken(): void {
+  try {
+    sessionStorage.removeItem(PREVIEW_WELCOME_SPOKEN_KEY);
+  } catch {
+    // Ignore storage errors
   }
 }
 
 export function cancelPreviewSpeech(): void {
-  activePlaybackId += 1;
-  clearPendingTimers();
   if (!isSpeechSupported()) return;
   try {
     window.speechSynthesis.cancel();
@@ -152,15 +121,6 @@ export function resetPreviewSpeechSession(): void {
   }
 }
 
-export function primePreviewSpeech(): void {
-  if (!isSpeechSupported()) return;
-  try {
-    window.speechSynthesis.getVoices();
-  } catch {
-    // Ignore speech synthesis errors
-  }
-}
-
 function normalizeLang(lang?: string): string {
   return (lang || '').toLowerCase().replace('_', '-').trim();
 }
@@ -169,7 +129,7 @@ export function rankIndonesianVoice(voice: SpeechSynthesisVoice): number {
   const lang = normalizeLang(voice.lang);
   const name = (voice.name || '').toLowerCase();
 
-  // Never allow English voices to read Indonesian sentences
+  // Never pick English voices to read Indonesian sentences
   if (lang.startsWith('en') && !name.includes('indonesia')) {
     return -1;
   }
@@ -270,100 +230,41 @@ export function resolveSelectedIndonesianVoice(
   return idVoices[0];
 }
 
-export function speakPreviewWelcome(
-  rawName: string,
-  preferredVoiceUri?: string
-): boolean {
-  const chunks = buildPreviewWelcomeChunks(rawName);
-  if (chunks.length === 0 || !isSpeechSupported()) return false;
+/**
+ * Langsung memanggil window.speechSynthesis secara sinkron
+ * agar diizinkan oleh browser HP / Chrome saat dipanggil dari onClick.
+ */
+export function bicara(nama: string, preferredVoiceUri?: string): boolean {
+  const cleanName = formatPreviewVisitorName(nama);
+  if (!cleanName || !isSpeechSupported()) return false;
 
-  cancelPreviewSpeech();
-  const playbackId = activePlaybackId;
-  const synth = window.speechSynthesis;
-
-  const speakChunks = () => {
-    if (playbackId !== activePlaybackId) return;
-
-    const allVoices = (() => {
-      try {
-        return synth.getVoices() || [];
-      } catch {
-        return [];
-      }
-    })();
-
-    const selectedVoice = resolveSelectedIndonesianVoice(preferredVoiceUri);
-
-    // If the browser already exposes its voice list and has NO Indonesian voice at all,
-    // skip speaking rather than letting an English voice butcher Indonesian text.
-    if (allVoices.length > 0 && !selectedVoice) {
-      return;
-    }
-
-    const speakAt = (index: number) => {
-      if (playbackId !== activePlaybackId || index >= chunks.length) return;
-      try {
-        const utterance = new window.SpeechSynthesisUtterance(chunks[index]);
-        utterance.lang = 'id-ID';
-        utterance.rate = 0.92;
-        utterance.pitch = 1.05;
-        utterance.volume = 1;
-
-        if (selectedVoice) {
-          utterance.voice = selectedVoice;
-          utterance.lang = selectedVoice.lang || 'id-ID';
-        }
-
-        const scheduleNext = () => {
-          if (playbackId !== activePlaybackId) return;
-          const nextIdx = index + 1;
-          if (nextIdx >= chunks.length) return;
-          const delayMs = CHUNK_PAUSES_MS[index] ?? 380;
-          activePauseTimer = window.setTimeout(() => {
-            activePauseTimer = null;
-            speakAt(nextIdx);
-          }, delayMs);
-        };
-
-        utterance.onend = scheduleNext;
-        utterance.onerror = () => {
-          if (playbackId === activePlaybackId) {
-            clearPendingTimers();
-          }
-        };
-
-        synth.speak(utterance);
-      } catch {
-        clearPendingTimers();
-      }
-    };
-
-    try {
-      synth.cancel();
-    } catch {
-      // Ignore cancel errors
-    }
-    speakAt(0);
-  };
+  const kalimat = `Selamat datang, ${cleanName}. Ini mode pratinjau Ka De Ka Em Pe Glagaharum.`;
 
   try {
-    const initialVoices = synth.getVoices() || [];
-    if (initialVoices.length > 0) {
-      speakChunks();
-      return true;
+    const synth = window.speechSynthesis;
+    synth.cancel();
+
+    const ucapan = new window.SpeechSynthesisUtterance(kalimat);
+    ucapan.lang = 'id-ID';
+    ucapan.rate = 0.92;
+    ucapan.pitch = 1.05;
+    ucapan.volume = 1;
+
+    const allVoices = synth.getVoices() || [];
+    const suaraId = resolveSelectedIndonesianVoice(preferredVoiceUri);
+
+    // Jika daftar suara sudah termuat dan TIDAK ada suara Indonesia sama sekali,
+    // jangan pakai suara Inggris untuk membaca kalimat Indonesia.
+    if (allVoices.length > 0 && !suaraId) {
+      return false;
     }
 
-    // Some browsers load voice lists asynchronously on first call
-    let started = false;
-    const finish = () => {
-      if (started || playbackId !== activePlaybackId) return;
-      started = true;
-      clearPendingTimers();
-      speakChunks();
-    };
-    activeVoicesListener = finish;
-    synth.addEventListener('voiceschanged', finish);
-    activeVoicesTimer = window.setTimeout(finish, 350);
+    if (suaraId) {
+      ucapan.voice = suaraId;
+      ucapan.lang = suaraId.lang || 'id-ID';
+    }
+
+    synth.speak(ucapan);
     return true;
   } catch {
     return false;
