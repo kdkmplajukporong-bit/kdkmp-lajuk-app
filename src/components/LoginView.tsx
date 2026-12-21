@@ -522,7 +522,7 @@ export const LoginView: React.FC<LoginViewProps> = ({
             Masuk dengan Google
           </button>
 
-          <div className="mt-5 pt-5 border-t border-slate-200">
+          <div className="hidden mt-5 pt-5 border-t border-slate-200">
             <button
               type="button"
               onClick={() => {
