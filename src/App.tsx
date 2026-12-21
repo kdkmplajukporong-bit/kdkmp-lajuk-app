@@ -12,6 +12,8 @@ import {
   ShoppingBag,
   Store,
   UserCircle2,
+  Volume2,
+  VolumeX,
   Wallet,
   XCircle,
 } from 'lucide-react';
@@ -55,6 +57,21 @@ import {
   subscribeMyAccountAccess,
 } from './services/accountService';
 import {
+  cancelPreviewSpeech,
+  formatPreviewVisitorName,
+  getIndonesianVoiceOptions,
+  getSelectedPreviewVoiceUri,
+  hasPreviewWelcomeSpoken,
+  isPreviewVoiceMuted,
+  isSpeechSupported,
+  markPreviewWelcomeSpoken,
+  PreviewVoiceOption,
+  resetPreviewSpeechSession,
+  setPreviewVoiceMuted,
+  setSelectedPreviewVoiceUri,
+  speakPreviewWelcome,
+} from './lib/previewSpeech';
+import {
   clearPreviewName,
   getSavedPreviewName,
 } from './services/previewService';
@@ -78,7 +95,18 @@ function AppContent() {
   const [authReady, setAuthReady] = useState(false);
   const [user, setUser] = useState<User | null>(null);
   const [accountAccess, setAccountAccess] = useState<AccountAccess | null>(null);
-  const [previewName, setPreviewName] = useState<string>(() => getSavedPreviewName());
+  const [previewName, setPreviewName] = useState<string>(() =>
+    formatPreviewVisitorName(getSavedPreviewName())
+  );
+  const [previewVoiceMuted, setPreviewVoiceMutedState] = useState<boolean>(() =>
+    isPreviewVoiceMuted()
+  );
+  const [indonesianVoices, setIndonesianVoices] = useState<PreviewVoiceOption[]>([]);
+  const [noIndonesianVoice, setNoIndonesianVoice] = useState(false);
+  const [selectedVoiceUri, setSelectedVoiceUri] = useState<string>(() =>
+    getSelectedPreviewVoiceUri()
+  );
+  const speechSupported = isSpeechSupported();
   const [accessDeniedMessage, setAccessDeniedMessage] = useState<string | null>(null);
   const [isStoreAuthorized, setIsStoreAuthorized] = useState(false);
   const [verificationTick, setVerificationTick] = useState(0);
@@ -132,7 +160,9 @@ function AppContent() {
   );
   const needsEmailVerification = Boolean(user && !isViewer && !user.emailVerified);
   const displayViewerName =
-    previewName || user?.displayName || accountAccess?.displayName || 'Peninjau';
+    formatPreviewVisitorName(
+      previewName || user?.displayName || accountAccess?.displayName || ''
+    ) || 'Peninjau';
 
   useEffect(() => {
     let active = true;
@@ -150,7 +180,10 @@ function AppContent() {
         if (!active) return;
         setAccessDeniedMessage(null);
         setAccountAccess(null);
-        setPreviewName(getSavedPreviewName() || currentUser.displayName || 'Peninjau');
+        setPreviewName(
+          formatPreviewVisitorName(getSavedPreviewName() || currentUser.displayName || '') ||
+            'Peninjau'
+        );
         setUser(currentUser);
         setAuthReady(true);
         return;
@@ -211,6 +244,51 @@ function AppContent() {
       unsub();
     };
   }, []);
+
+  useEffect(() => {
+    if (!isPreviewSession || !speechSupported) {
+      setIndonesianVoices([]);
+      setNoIndonesianVoice(false);
+      return;
+    }
+
+    const syncVoices = () => {
+      const options = getIndonesianVoiceOptions();
+      setIndonesianVoices(options);
+      const rawCount = (() => {
+        try {
+          return window.speechSynthesis.getVoices().length;
+        } catch {
+          return 0;
+        }
+      })();
+      // Only flag "no Indonesian voice" when the browser actually lists voices and none are id-ID
+      setNoIndonesianVoice(rawCount > 0 && options.length === 0);
+      if (options.length > 0) {
+        setSelectedVoiceUri((prev) => {
+          const valid = prev && options.some((v) => v.uri === prev);
+          return valid ? prev : options[0].uri;
+        });
+      }
+    };
+
+    syncVoices();
+    try {
+      window.speechSynthesis.addEventListener('voiceschanged', syncVoices);
+    } catch {
+      // Ignore listener errors
+    }
+    const timer = window.setTimeout(syncVoices, 600);
+
+    return () => {
+      window.clearTimeout(timer);
+      try {
+        window.speechSynthesis.removeEventListener('voiceschanged', syncVoices);
+      } catch {
+        // Ignore listener errors
+      }
+    };
+  }, [isPreviewSession, speechSupported]);
 
   // Pantau perubahan role / penonaktifan akun secara real-time (kecuali sesi pratinjau anonim)
   useEffect(() => {
@@ -395,8 +473,57 @@ function AppContent() {
     await deleteSale(sale.id);
   };
 
+  const handlePreviewEntered = (rawName: string) => {
+    const cleanName = formatPreviewVisitorName(rawName);
+    if (!cleanName) return;
+    setPreviewName(cleanName);
+    if (!hasPreviewWelcomeSpoken()) {
+      markPreviewWelcomeSpoken();
+      if (!isPreviewVoiceMuted() && speechSupported) {
+        speakPreviewWelcome(cleanName, selectedVoiceUri || undefined);
+      }
+    }
+  };
+
+  const handleReplayPreviewWelcome = () => {
+    if (!speechSupported) return;
+    if (previewVoiceMuted) {
+      notify('info', 'Suara sedang dimatikan. Aktifkan "Suara Nyala" untuk memutar sambutan.');
+      return;
+    }
+    if (noIndonesianVoice) {
+      notify('info', 'Suara Bahasa Indonesia belum tersedia di perangkat ini.');
+      return;
+    }
+    speakPreviewWelcome(displayViewerName, selectedVoiceUri || undefined);
+  };
+
+  const handleSelectPreviewVoice = (uri: string) => {
+    setSelectedVoiceUri(uri);
+    setSelectedPreviewVoiceUri(uri);
+    const chosen = indonesianVoices.find((v) => v.uri === uri);
+    if (chosen) {
+      notify('info', `Suara dipilih: ${chosen.name}. Tekan "Ulangi" untuk mencoba.`);
+    }
+  };
+
+  const handleTogglePreviewVoice = () => {
+    const nextMuted = !previewVoiceMuted;
+    setPreviewVoiceMuted(nextMuted);
+    setPreviewVoiceMutedState(nextMuted);
+    if (nextMuted) {
+      cancelPreviewSpeech();
+      notify('info', 'Suara pratinjau dimatikan.');
+    } else {
+      notify('info', 'Suara pratinjau dinyalakan.');
+    }
+  };
+
   const handleExitPreview = async () => {
     clearPreviewName();
+    resetPreviewSpeechSession();
+    setPreviewVoiceMutedState(false);
+    setSelectedVoiceUri('');
     setPreviewName('');
     try {
       await signOut(auth);
@@ -450,7 +577,7 @@ function AppContent() {
         <LoginView
           externalError={accessDeniedMessage}
           onClearExternalError={() => setAccessDeniedMessage(null)}
-          onPreviewEntered={(name) => setPreviewName(name)}
+          onPreviewEntered={handlePreviewEntered}
           onNotify={notify}
         />
       ) : needsEmailVerification ? (
@@ -508,7 +635,7 @@ function AppContent() {
             {isViewer && (
               <div
                 role="status"
-                className="w-full bg-amber-400 border-t border-amber-500/40 text-amber-950 px-3 py-2 text-center text-[11px] sm:text-sm font-extrabold flex flex-wrap items-center justify-center gap-x-2 gap-y-0.5"
+                className="w-full bg-amber-400 border-t border-amber-500/40 text-amber-950 px-3 py-2 text-center text-[11px] sm:text-sm font-extrabold flex flex-wrap items-center justify-center gap-x-2 gap-y-1.5"
               >
                 <span className="inline-flex items-center gap-1.5">
                   <Eye className="w-4 h-4 shrink-0" />
@@ -518,6 +645,65 @@ function AppContent() {
                   <span className="text-[11px] sm:text-xs font-bold bg-amber-200/80 px-2 py-0.5 rounded-md sm:hidden">
                     Pratinjau: {displayViewerName}
                   </span>
+                )}
+                {isPreviewSession && (
+                  speechSupported && !noIndonesianVoice ? (
+                    <span className="inline-flex flex-wrap items-center justify-center gap-1.5">
+                      <button
+                        type="button"
+                        onClick={handleReplayPreviewWelcome}
+                        title="Ulangi suara sambutan"
+                        aria-label="Ulangi suara sambutan"
+                        className="min-h-[28px] px-2 rounded-lg bg-amber-200/90 hover:bg-amber-100 border border-amber-600/30 text-amber-950 text-[11px] font-bold inline-flex items-center gap-1 transition-colors"
+                      >
+                        <Volume2 className="w-3.5 h-3.5 shrink-0" />
+                        <span>Ulangi</span>
+                      </button>
+                      <button
+                        type="button"
+                        onClick={handleTogglePreviewVoice}
+                        aria-pressed={!previewVoiceMuted}
+                        title={previewVoiceMuted ? 'Nyalakan suara pratinjau' : 'Matikan suara pratinjau'}
+                        aria-label={previewVoiceMuted ? 'Nyalakan suara pratinjau' : 'Matikan suara pratinjau'}
+                        className={`min-h-[28px] px-2 rounded-lg border text-[11px] font-bold inline-flex items-center gap-1 transition-colors ${
+                          previewVoiceMuted
+                            ? 'bg-amber-900/15 hover:bg-amber-900/25 border-amber-800/30 text-amber-950/80'
+                            : 'bg-amber-50 hover:bg-white border-amber-600/30 text-amber-950'
+                        }`}
+                      >
+                        {previewVoiceMuted ? (
+                          <>
+                            <VolumeX className="w-3.5 h-3.5 shrink-0" />
+                            <span>Suara Mati</span>
+                          </>
+                        ) : (
+                          <>
+                            <Volume2 className="w-3.5 h-3.5 shrink-0" />
+                            <span>Suara Nyala</span>
+                          </>
+                        )}
+                      </button>
+                      {indonesianVoices.length > 1 && (
+                        <select
+                          value={selectedVoiceUri || indonesianVoices[0].uri}
+                          onChange={(e) => handleSelectPreviewVoice(e.target.value)}
+                          aria-label="Pilih suara Indonesia"
+                          title="Pilih suara Bahasa Indonesia"
+                          className="min-h-[28px] max-w-[180px] sm:max-w-[220px] px-2 rounded-lg bg-amber-50 hover:bg-white border border-amber-600/30 text-amber-950 text-[11px] font-semibold focus:outline-none focus:ring-2 focus:ring-amber-600"
+                        >
+                          {indonesianVoices.map((voice) => (
+                            <option key={voice.uri} value={voice.uri}>
+                              {voice.name}
+                            </option>
+                          ))}
+                        </select>
+                      )}
+                    </span>
+                  ) : (
+                    <span className="text-[11px] sm:text-xs font-bold bg-amber-100/90 border border-amber-600/25 px-2.5 py-0.5 rounded-md">
+                      Selamat datang {displayViewerName}
+                    </span>
+                  )
                 )}
               </div>
             )}

@@ -15,6 +15,7 @@ import { AlertCircle, ArrowLeft, CheckCircle2, Eye, EyeOff, Lock, LogOut, Mail, 
 import { isEmailAllowed, UNAUTHORIZED_EMAIL_MESSAGE } from '../config/allowedEmails';
 import { auth, firebaseProjectId } from '../firebase';
 import { DEACTIVATED_ACCOUNT_MESSAGE, getMyAccountAccess } from '../services/accountService';
+import { formatPreviewVisitorName, primePreviewSpeech } from '../lib/previewSpeech';
 import { clearPreviewName, recordPreviewLog, savePreviewName } from '../services/previewService';
 import { ADMIN_EMAIL } from '../types';
 
@@ -184,17 +185,18 @@ export const LoginView: React.FC<LoginViewProps> = ({
     setNeedsProviderEnable(false);
     onClearExternalError?.();
 
-    const cleanName = previewName.trim();
-    if (cleanName.length < 3) {
+    const cleanName = formatPreviewVisitorName(previewName);
+    if (!cleanName || cleanName.length < 3) {
       setErrorMsg('Nama wajib diisi, minimal 3 huruf.');
       return;
     }
 
+    primePreviewSpeech();
     setPreviewLoading(true);
     try {
       savePreviewName(cleanName);
-      onPreviewEntered?.(cleanName);
       const cred = await signInAnonymously(auth);
+      onPreviewEntered?.(cleanName);
       try {
         await updateProfile(cred.user, { displayName: cleanName.slice(0, 60) });
       } catch {
