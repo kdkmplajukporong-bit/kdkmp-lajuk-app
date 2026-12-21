@@ -16,11 +16,11 @@ import { isEmailAllowed, UNAUTHORIZED_EMAIL_MESSAGE } from '../config/allowedEma
 import { auth, firebaseProjectId } from '../firebase';
 import { DEACTIVATED_ACCOUNT_MESSAGE, getMyAccountAccess } from '../services/accountService';
 import {
-  bicara,
   clearPreviewWelcomeSpoken,
   formatPreviewVisitorName,
   isPreviewVoiceMuted,
   markPreviewWelcomeSpoken,
+  putarSuaraSambutan,
 } from '../lib/previewSpeech';
 import { clearPreviewName, recordPreviewLog, savePreviewName } from '../services/previewService';
 import { ADMIN_EMAIL } from '../types';
@@ -186,15 +186,7 @@ export const LoginView: React.FC<LoginViewProps> = ({
 
   const handleTestSpeech = () => {
     setErrorMsg(null);
-    const cleanName = formatPreviewVisitorName(previewName);
-    if (!cleanName) {
-      setErrorMsg('Masukkan nama terlebih dahulu untuk mencoba suara.');
-      return;
-    }
-    const ok = bicara(cleanName);
-    if (!ok) {
-      onNotify('info', 'Suara Bahasa Indonesia tidak tersedia di perangkat ini.');
-    }
+    putarSuaraSambutan();
   };
 
   const handlePreviewSubmit = async (e: React.FormEvent) => {
@@ -350,7 +342,7 @@ export const LoginView: React.FC<LoginViewProps> = ({
                     const cleanName = formatPreviewVisitorName(previewName);
                     if (!cleanName || cleanName.length < 3) return;
                     if (!isPreviewVoiceMuted()) {
-                      bicara(cleanName);
+                      putarSuaraSambutan();
                       markPreviewWelcomeSpoken();
                     }
                   }}

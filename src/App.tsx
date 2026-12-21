@@ -57,19 +57,14 @@ import {
   subscribeMyAccountAccess,
 } from './services/accountService';
 import {
-  bicara,
   cancelPreviewSpeech,
   formatPreviewVisitorName,
-  getIndonesianVoiceOptions,
-  getSelectedPreviewVoiceUri,
   hasPreviewWelcomeSpoken,
   isPreviewVoiceMuted,
-  isSpeechSupported,
   markPreviewWelcomeSpoken,
-  PreviewVoiceOption,
+  putarSuaraSambutan,
   resetPreviewSpeechSession,
   setPreviewVoiceMuted,
-  setSelectedPreviewVoiceUri,
 } from './lib/previewSpeech';
 import {
   clearPreviewName,
@@ -101,12 +96,6 @@ function AppContent() {
   const [previewVoiceMuted, setPreviewVoiceMutedState] = useState<boolean>(() =>
     isPreviewVoiceMuted()
   );
-  const [indonesianVoices, setIndonesianVoices] = useState<PreviewVoiceOption[]>([]);
-  const [noIndonesianVoice, setNoIndonesianVoice] = useState(false);
-  const [selectedVoiceUri, setSelectedVoiceUri] = useState<string>(() =>
-    getSelectedPreviewVoiceUri()
-  );
-  const speechSupported = isSpeechSupported();
   const [accessDeniedMessage, setAccessDeniedMessage] = useState<string | null>(null);
   const [isStoreAuthorized, setIsStoreAuthorized] = useState(false);
   const [verificationTick, setVerificationTick] = useState(0);
@@ -244,51 +233,6 @@ function AppContent() {
       unsub();
     };
   }, []);
-
-  useEffect(() => {
-    if (!isPreviewSession || !speechSupported) {
-      setIndonesianVoices([]);
-      setNoIndonesianVoice(false);
-      return;
-    }
-
-    const syncVoices = () => {
-      const options = getIndonesianVoiceOptions();
-      setIndonesianVoices(options);
-      const rawCount = (() => {
-        try {
-          return window.speechSynthesis.getVoices().length;
-        } catch {
-          return 0;
-        }
-      })();
-      // Only flag "no Indonesian voice" when the browser actually lists voices and none are id-ID
-      setNoIndonesianVoice(rawCount > 0 && options.length === 0);
-      if (options.length > 0) {
-        setSelectedVoiceUri((prev) => {
-          const valid = prev && options.some((v) => v.uri === prev);
-          return valid ? prev : options[0].uri;
-        });
-      }
-    };
-
-    syncVoices();
-    try {
-      window.speechSynthesis.addEventListener('voiceschanged', syncVoices);
-    } catch {
-      // Ignore listener errors
-    }
-    const timer = window.setTimeout(syncVoices, 600);
-
-    return () => {
-      window.clearTimeout(timer);
-      try {
-        window.speechSynthesis.removeEventListener('voiceschanged', syncVoices);
-      } catch {
-        // Ignore listener errors
-      }
-    };
-  }, [isPreviewSession, speechSupported]);
 
   // Pantau perubahan role / penonaktifan akun secara real-time (kecuali sesi pratinjau anonim)
   useEffect(() => {
@@ -479,18 +423,9 @@ function AppContent() {
     setPreviewName(cleanName);
     if (!hasPreviewWelcomeSpoken()) {
       markPreviewWelcomeSpoken();
-      if (!isPreviewVoiceMuted() && speechSupported) {
-        bicara(cleanName, selectedVoiceUri || undefined);
+      if (!isPreviewVoiceMuted()) {
+        putarSuaraSambutan();
       }
-    }
-  };
-
-  const handleSelectPreviewVoice = (uri: string) => {
-    setSelectedVoiceUri(uri);
-    setSelectedPreviewVoiceUri(uri);
-    const chosen = indonesianVoices.find((v) => v.uri === uri);
-    if (chosen) {
-      notify('info', `Suara dipilih: ${chosen.name}. Tekan "Ulangi Suara" untuk mencoba.`);
     }
   };
 
@@ -510,7 +445,6 @@ function AppContent() {
     clearPreviewName();
     resetPreviewSpeechSession();
     setPreviewVoiceMutedState(false);
-    setSelectedVoiceUri('');
     setPreviewName('');
     try {
       await signOut(auth);
@@ -638,19 +572,11 @@ function AppContent() {
                     <button
                       type="button"
                       onClick={() => {
-                        if (!speechSupported) {
-                          notify('info', 'Browser ini tidak mendukung fitur suara.');
-                          return;
-                        }
                         if (previewVoiceMuted) {
                           notify('info', 'Suara sedang dimatikan. Aktifkan "Suara Nyala" untuk memutar sambutan.');
                           return;
                         }
-                        if (noIndonesianVoice) {
-                          notify('info', 'Suara Bahasa Indonesia belum tersedia di perangkat ini.');
-                          return;
-                        }
-                        bicara(displayViewerName, selectedVoiceUri || undefined);
+                        putarSuaraSambutan();
                       }}
                       title="Ulangi suara sambutan"
                       aria-label="Ulangi suara sambutan"
@@ -658,53 +584,30 @@ function AppContent() {
                     >
                       <span>🔊 Ulangi Suara</span>
                     </button>
-                    {speechSupported && !noIndonesianVoice ? (
-                      <>
-                        <button
-                          type="button"
-                          onClick={handleTogglePreviewVoice}
-                          aria-pressed={!previewVoiceMuted}
-                          title={previewVoiceMuted ? 'Nyalakan suara pratinjau' : 'Matikan suara pratinjau'}
-                          aria-label={previewVoiceMuted ? 'Nyalakan suara pratinjau' : 'Matikan suara pratinjau'}
-                          className={`min-h-[28px] px-2 rounded-lg border text-[11px] font-bold inline-flex items-center gap-1 transition-colors ${
-                            previewVoiceMuted
-                              ? 'bg-amber-900/15 hover:bg-amber-900/25 border-amber-800/30 text-amber-950/80'
-                              : 'bg-amber-50 hover:bg-white border-amber-600/30 text-amber-950'
-                          }`}
-                        >
-                          {previewVoiceMuted ? (
-                            <>
-                              <VolumeX className="w-3.5 h-3.5 shrink-0" />
-                              <span>Suara Mati</span>
-                            </>
-                          ) : (
-                            <>
-                              <Volume2 className="w-3.5 h-3.5 shrink-0" />
-                              <span>Suara Nyala</span>
-                            </>
-                          )}
-                        </button>
-                        {indonesianVoices.length > 1 && (
-                          <select
-                            value={selectedVoiceUri || indonesianVoices[0].uri}
-                            onChange={(e) => handleSelectPreviewVoice(e.target.value)}
-                            aria-label="Pilih suara Indonesia"
-                            title="Pilih suara Bahasa Indonesia"
-                            className="min-h-[28px] max-w-[180px] sm:max-w-[220px] px-2 rounded-lg bg-amber-50 hover:bg-white border border-amber-600/30 text-amber-950 text-[11px] font-semibold focus:outline-none focus:ring-2 focus:ring-amber-600"
-                          >
-                            {indonesianVoices.map((voice) => (
-                              <option key={voice.uri} value={voice.uri}>
-                                {voice.name}
-                              </option>
-                            ))}
-                          </select>
-                        )}
-                      </>
-                    ) : (
-                      <span className="text-[11px] sm:text-xs font-bold bg-amber-100/90 border border-amber-600/25 px-2.5 py-0.5 rounded-md">
-                        Selamat datang {displayViewerName}
-                      </span>
-                    )}
+                    <button
+                      type="button"
+                      onClick={handleTogglePreviewVoice}
+                      aria-pressed={!previewVoiceMuted}
+                      title={previewVoiceMuted ? 'Nyalakan suara pratinjau' : 'Matikan suara pratinjau'}
+                      aria-label={previewVoiceMuted ? 'Nyalakan suara pratinjau' : 'Matikan suara pratinjau'}
+                      className={`min-h-[28px] px-2 rounded-lg border text-[11px] font-bold inline-flex items-center gap-1 transition-colors ${
+                        previewVoiceMuted
+                          ? 'bg-amber-900/15 hover:bg-amber-900/25 border-amber-800/30 text-amber-950/80'
+                          : 'bg-amber-50 hover:bg-white border-amber-600/30 text-amber-950'
+                      }`}
+                    >
+                      {previewVoiceMuted ? (
+                        <>
+                          <VolumeX className="w-3.5 h-3.5 shrink-0" />
+                          <span>Suara Mati</span>
+                        </>
+                      ) : (
+                        <>
+                          <Volume2 className="w-3.5 h-3.5 shrink-0" />
+                          <span>Suara Nyala</span>
+                        </>
+                      )}
+                    </button>
                   </span>
                 )}
               </div>
