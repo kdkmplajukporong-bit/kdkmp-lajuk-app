@@ -2,7 +2,7 @@ import { Timestamp } from 'firebase/firestore';
 
 export type TabId = 'dashboard' | 'barang' | 'kategori' | 'penjualan' | 'penerimaan' | 'tutup_kas' | 'rekap_excel' | 'laporan_manager';
 
-export const STORE_ID = 'kdkmp-glagaharum';
+export const STORE_ID = 'kdkmp-lajuk-porong';
 export const ADMIN_EMAIL = 'kdkmplajukporong@gmail.com';
 
 export const DEFAULT_CATEGORIES: Array<{ name: string; description: string }> = [
