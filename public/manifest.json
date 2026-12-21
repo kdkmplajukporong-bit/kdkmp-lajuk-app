@@ -1,8 +1,8 @@
 {
   "id": "/",
-  "name": "KDKMP GLAGAHARUM",
-  "short_name": "KDKMP",
-  "description": "Aplikasi manajemen stok barang, kategori, barcode, stok opname Excel, dan penjualan untuk KDKMP GLAGAHARUM.",
+  "name": "KDKMP Lajuk",
+  "short_name": "KDKMP LAJUK",
+  "description": "Aplikasi manajemen stok barang, kategori, barcode, stok opname Excel, dan penjualan untuk KDKMP LAJUK.",
   "start_url": "/",
   "scope": "/",
   "display": "standalone",
