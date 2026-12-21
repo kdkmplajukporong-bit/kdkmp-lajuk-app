@@ -23,7 +23,7 @@ import {
   makeSafeDocId,
 } from '../lib/formatters';
 import { ImportedProductRow } from '../lib/excelUtils';
-import { ADMIN_EMAIL, Category, DEFAULT_CATEGORIES, Product, Sale, StockSource, STORE_ID } from '../types';
+import { ADMIN_EMAIL, Category, DEFAULT_CATEGORIES, Product, Sale, SalePaymentMethod, StockSource, STORE_ID } from '../types';
 
 export async function checkIsStoreAuthorized(user: User): Promise<boolean> {
   if (user.email === ADMIN_EMAIL && user.emailVerified) {
@@ -243,10 +243,11 @@ export interface ProductInput {
   minStok: number;
   hargaBeli: number;
   hargaJual: number;
+  photoDataUrl?: string;
 }
 
 function normalizeProductPayload(input: ProductInput) {
-  return {
+  const base = {
     name: input.name.trim().slice(0, 150),
     barcode: input.barcode.trim().slice(0, 64),
     category: (input.category.trim() || 'Lain-lain').slice(0, 80),
@@ -257,6 +258,13 @@ function normalizeProductPayload(input: ProductInput) {
     hargaBeli: Math.min(1000000000, Math.max(0, Number(input.hargaBeli || 0))),
     hargaJual: Math.min(1000000000, Math.max(0, Number(input.hargaJual || 0))),
   };
+  if (typeof input.photoDataUrl === 'string') {
+    return {
+      ...base,
+      photoDataUrl: input.photoDataUrl.slice(0, 150000),
+    };
+  }
+  return base;
 }
 
 export async function createProduct(user: User, input: ProductInput): Promise<void> {
@@ -520,6 +528,198 @@ export async function recordSaleBatch(
       throw error;
     }
     handleFirestoreError(error, OperationType.WRITE, `sales/${saleId}`);
+  }
+}
+
+export interface CartSaleItemInput {
+  productId: string;
+  qty: number;
+}
+
+export interface RecordCartSalesOptions {
+  saleDate?: string; // YYYY-MM-DD
+  saleTime?: string; // HH:mm
+  paymentMethod: SalePaymentMethod;
+  note?: string;
+}
+
+const PAYMENT_LABEL_MAP: Record<SalePaymentMethod, string> = {
+  tunai: 'Tunai',
+  qris: 'QRIS',
+  transfer: 'Transfer',
+  piutang: 'Piutang',
+};
+
+export async function recordCartSalesTransaction(
+  user: User,
+  items: CartSaleItemInput[],
+  options: RecordCartSalesOptions
+): Promise<void> {
+  if (items.length === 0) {
+    throw new Error('Keranjang masih kosong.');
+  }
+
+  const today = getLocalDateInput();
+  const saleDate =
+    options.saleDate && /^\d{4}-\d{2}-\d{2}$/.test(options.saleDate)
+      ? options.saleDate
+      : today;
+
+  if (saleDate > today) {
+    throw new Error('Tanggal penjualan tidak boleh memilih tanggal masa depan / besok.');
+  }
+
+  const rawTime = options.saleTime?.trim() || getCurrentTimeInput();
+  const saleTime = /^\d{2}:\d{2}$/.test(rawTime) ? rawTime : getCurrentTimeInput();
+  const isBackdated = saleDate < today;
+  const paymentMethod: SalePaymentMethod = options.paymentMethod || 'tunai';
+  const paymentLabel = PAYMENT_LABEL_MAP[paymentMethod];
+  const userNote = (options.note || '').trim();
+  const cleanNote = (
+    userNote ? `${paymentLabel} · ${userNote}` : paymentLabel
+  ).slice(0, 250);
+  const cashierName = (user.displayName || user.email?.split('@')[0] || 'Petugas').slice(0, 100);
+
+  // Merge duplicate productIds
+  const merged = new Map<string, number>();
+  for (const item of items) {
+    const qty = Math.min(1000000, Math.max(0, Math.round(item.qty)));
+    if (qty > 0) {
+      merged.set(item.productId, (merged.get(item.productId) || 0) + qty);
+    }
+  }
+  const entries = Array.from(merged.entries());
+  if (entries.length === 0) {
+    throw new Error('Jumlah barang dalam keranjang tidak valid.');
+  }
+
+  try {
+    await runTransaction(db, async (tx) => {
+      // 1. Read ALL referenced product docs FIRST
+      const loaded = new Map<string, Omit<Product, 'id'>>();
+      for (const [productId] of entries) {
+        const snap = await tx.get(doc(db, 'products', productId));
+        if (!snap.exists()) {
+          throw new Error('Salah satu barang di keranjang tidak ditemukan di database.');
+        }
+        loaded.set(productId, snap.data() as Omit<Product, 'id'>);
+      }
+
+      // 2. Validate ALL stocks before writing
+      for (const [productId, qty] of entries) {
+        const live = loaded.get(productId)!;
+        const totalAvail = Math.max(0, Number(live.stokDisplay || 0)) + Math.max(0, Number(live.stokGudang || 0));
+        if (qty > totalAvail) {
+          throw new Error(
+            `Stok "${live.name}" tidak cukup, sisa ${totalAvail}.`
+          );
+        }
+      }
+
+      // 3. Deduct stock (Display first, then Gudang) and create Sale + StockMutation docs
+      for (const [productId, qty] of entries) {
+        const live = loaded.get(productId)!;
+        const curDisplay = Math.max(0, Math.round(Number(live.stokDisplay || 0)));
+        const curGudang = Math.max(0, Math.round(Number(live.stokGudang || 0)));
+        const stockBefore = curDisplay + curGudang;
+
+        const deductDisplay = Math.min(curDisplay, qty);
+        const deductGudang = qty - deductDisplay;
+        const nextDisplay = curDisplay - deductDisplay;
+        const nextGudang = curGudang - deductGudang;
+        const stockAfter = nextDisplay + nextGudang;
+        const stockSource: StockSource = deductDisplay > 0 ? 'display' : 'gudang';
+
+        const hargaJual = Number(live.hargaJual || 0);
+        const hargaBeli = Number(live.hargaBeli || 0);
+        const total = qty * hargaJual;
+        const profit = qty * (hargaJual - hargaBeli);
+        const unit = (live.unit || 'pcs').slice(0, 30);
+        const productName = (live.name || 'Produk').slice(0, 150);
+        const barcode = (live.barcode || '').slice(0, 64);
+
+        const saleId = makeSafeDocId('sls');
+        const mutationId = makeSafeDocId('mut');
+
+        tx.set(doc(db, 'sales', saleId), {
+          productId,
+          productName,
+          barcode,
+          qty,
+          stockSource,
+          hargaJual,
+          hargaBeli,
+          total,
+          profit,
+          note: cleanNote,
+          cashierName,
+          saleDate,
+          saleTime,
+          inputDate: today,
+          isBackdated,
+          stockBefore,
+          stockAfter,
+          stockShortfall: 0,
+          paymentMethod,
+          storeId: STORE_ID,
+          ownerId: user.uid,
+          createdAt: serverTimestamp(),
+          updatedAt: serverTimestamp(),
+        });
+
+        tx.update(doc(db, 'products', productId), {
+          stokDisplay: nextDisplay,
+          stokGudang: nextGudang,
+          updatedAt: serverTimestamp(),
+        });
+
+        const mutNoteParts = [
+          isBackdated ? `Penjualan susulan tgl ${saleDate}` : `Penjualan tgl ${saleDate}`,
+          paymentLabel,
+          userNote,
+        ].filter(Boolean);
+
+        tx.set(doc(db, 'stockMutations', mutationId), {
+          receiptDate: saleDate,
+          saleDate,
+          saleTime,
+          saleId,
+          stockSource,
+          isBackdated,
+          stockShortfall: 0,
+          note: mutNoteParts.join(' · ').slice(0, 250),
+          productId,
+          productName,
+          barcode,
+          unit,
+          type: 'sale',
+          qtyChange: -qty,
+          qtyAbs: qty,
+          stockBefore,
+          stockAfter,
+          receiptId: saleId,
+          receiptNumber: isBackdated ? 'PENJUALAN-SUSULAN' : 'PENJUALAN',
+          supplierName: `Kasir (${paymentLabel})`,
+          createdByName: cashierName,
+          storeId: STORE_ID,
+          ownerId: user.uid,
+          createdAt: serverTimestamp(),
+          updatedAt: serverTimestamp(),
+        });
+      }
+    });
+  } catch (error) {
+    if (
+      error instanceof Error &&
+      (error.message.includes('tidak cukup') ||
+        error.message.includes('masa depan') ||
+        error.message.includes('tidak ditemukan') ||
+        error.message.includes('kosong') ||
+        error.message.includes('tidak valid'))
+    ) {
+      throw error;
+    }
+    handleFirestoreError(error, OperationType.WRITE, 'sales/cart');
   }
 }
 

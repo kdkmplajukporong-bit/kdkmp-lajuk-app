@@ -127,6 +127,23 @@ export function splitDataUrlIntoChunks(dataUrl: string): string[] {
   return chunks;
 }
 
+export async function compressProductPhoto(file: File): Promise<string> {
+  if (!isImageMime(file.type)) {
+    throw new Error('Format foto produk tidak didukung. Gunakan JPG, PNG, atau WebP.');
+  }
+  if (file.size > MAX_IMAGE_INPUT_BYTES) {
+    throw new Error('Ukuran foto terlalu besar (maks 12 MB).');
+  }
+  let dataUrl = await compressImageFile(file, 480, 0.72);
+  if (dataUrl.length > 145000) {
+    dataUrl = await compressImageFile(file, 360, 0.62);
+  }
+  if (dataUrl.length > 150000) {
+    throw new Error('Ukuran foto setelah kompresi masih terlalu besar. Pilih foto lain.');
+  }
+  return dataUrl;
+}
+
 export function getTodayDateInput(): string {
   const now = new Date();
   const y = now.getFullYear();

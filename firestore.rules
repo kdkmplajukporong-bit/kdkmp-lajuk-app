@@ -88,13 +88,14 @@ service cloud.firestore {
         && data.keys().hasOnly([
           'name', 'barcode', 'category', 'isiPerKarton',
           'stokGudang', 'stokDisplay', 'minStok',
-          'hargaBeli', 'hargaJual', 'unit', 'storeId', 'ownerId',
+          'hargaBeli', 'hargaJual', 'unit', 'photoDataUrl', 'storeId', 'ownerId',
           'createdAt', 'updatedAt'
         ])
         && data.name is string && data.name.size() >= 1 && data.name.size() <= 150
         && data.barcode is string && data.barcode.size() >= 1 && data.barcode.size() <= 64
         && data.category is string && data.category.size() >= 1 && data.category.size() <= 80
         && (!('unit' in data) || (data.unit is string && data.unit.size() >= 1 && data.unit.size() <= 30))
+        && (!('photoDataUrl' in data) || (data.photoDataUrl is string && data.photoDataUrl.size() <= 150000))
         && data.isiPerKarton is int && data.isiPerKarton >= 1 && data.isiPerKarton <= 100000
         && data.stokGudang is int && data.stokGudang >= 0 && data.stokGudang <= 10000000
         && data.stokDisplay is int && data.stokDisplay >= 0 && data.stokDisplay <= 10000000
@@ -117,7 +118,7 @@ service cloud.firestore {
           'productId', 'productName', 'barcode', 'qty', 'stockSource',
           'hargaJual', 'hargaBeli', 'total', 'profit', 'note',
           'cashierName', 'saleDate', 'saleTime', 'inputDate', 'isBackdated',
-          'stockBefore', 'stockAfter', 'stockShortfall',
+          'stockBefore', 'stockAfter', 'stockShortfall', 'paymentMethod',
           'storeId', 'ownerId', 'createdAt', 'updatedAt'
         ])
         && isValidId(data.productId)
@@ -138,6 +139,7 @@ service cloud.firestore {
         && (!('stockBefore' in data) || (data.stockBefore is int && data.stockBefore >= 0 && data.stockBefore <= 10000000))
         && (!('stockAfter' in data) || (data.stockAfter is int && data.stockAfter >= 0 && data.stockAfter <= 10000000))
         && (!('stockShortfall' in data) || (data.stockShortfall is int && data.stockShortfall >= 0 && data.stockShortfall <= 10000000))
+        && (!('paymentMethod' in data) || data.paymentMethod in ['tunai', 'qris', 'transfer', 'piutang'])
         && data.storeId is string && data.storeId == 'kdkmp-glagaharum'
         && isValidId(data.ownerId)
         && data.createdAt is timestamp
@@ -465,7 +467,7 @@ service cloud.firestore {
           incoming().diff(existing()).affectedKeys().hasOnly([
             'name', 'barcode', 'category', 'isiPerKarton',
             'stokGudang', 'stokDisplay', 'minStok',
-            'hargaBeli', 'hargaJual', 'unit', 'updatedAt'
+            'hargaBeli', 'hargaJual', 'unit', 'photoDataUrl', 'updatedAt'
           ]) ||
           incoming().diff(existing()).affectedKeys().hasOnly([
             'stokGudang', 'stokDisplay', 'updatedAt'

@@ -46,6 +46,7 @@ export interface Product {
   hargaBeli: number;
   hargaJual: number;
   unit?: string;
+  photoDataUrl?: string;
   storeId: string;
   ownerId: string;
   createdAt?: Timestamp;
@@ -53,6 +54,7 @@ export interface Product {
 }
 
 export type StockSource = 'display' | 'gudang';
+export type SalePaymentMethod = 'tunai' | 'qris' | 'transfer' | 'piutang';
 
 export interface Sale {
   id: string;
@@ -74,6 +76,7 @@ export interface Sale {
   stockBefore?: number;
   stockAfter?: number;
   stockShortfall?: number;
+  paymentMethod?: SalePaymentMethod;
   storeId: string;
   ownerId: string;
   createdAt?: Timestamp;

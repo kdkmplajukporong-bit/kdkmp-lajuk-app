@@ -142,6 +142,10 @@
           "minLength": 1,
           "maxLength": 30
         },
+        "photoDataUrl": {
+          "type": "string",
+          "maxLength": 150000
+        },
         "storeId": {
           "type": "string",
           "maxLength": 64,
@@ -252,6 +256,10 @@
         },
         "stockShortfall": {
           "type": "integer"
+        },
+        "paymentMethod": {
+          "type": "string",
+          "enum": ["tunai", "qris", "transfer", "piutang"]
         },
         "storeId": {
           "type": "string",

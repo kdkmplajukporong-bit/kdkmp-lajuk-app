@@ -1,15 +1,15 @@
-import React, { useMemo, useRef, useState } from 'react';
+import React, { useMemo, useState } from 'react';
 import {
   AlertTriangle,
   Calendar,
   Camera,
   Clock,
-  Loader2,
   Minus,
   Plus,
   Search,
   ShoppingBag,
   Trash2,
+  X,
 } from 'lucide-react';
 import {
   formatDateShortId,
@@ -57,28 +57,35 @@ export const SalesView: React.FC<SalesViewProps> = ({
   const todayStr = getLocalDateInput();
   const yesterdayStr = getYesterdayDateInput();
 
-  // Sale date & time (top of cashier form)
+  // Tanggal & jam penjualan (mendukung backdate / penjualan susulan)
   const [saleDate, setSaleDate] = useState(todayStr);
   const [saleTime, setSaleTime] = useState(() => getCurrentTimeInput());
 
-  // Product form states
+  // Pencarian & pemilihan barang (cara awal: cari/scan + dropdown pilih barang)
   const [search, setSearch] = useState('');
   const [selectedProductId, setSelectedProductId] = useState('');
+  const [qty, setQty] = useState('1');
   const [stockSource, setStockSource] = useState<StockSource>('display');
-  const [qty, setQty] = useState(1);
   const [note, setNote] = useState('');
   const [submitting, setSubmitting] = useState(false);
-  const submitLockRef = useRef(false);
 
-  // Admin confirmation modal when current stock < qty sold
-  const [shortStockModalOpen, setShortStockModalOpen] = useState(false);
+  // Konfirmasi admin saat stok tidak mencukupi
+  const [stockConfirm, setStockConfirm] = useState<{
+    product: Product;
+    qty: number;
+    stockSource: StockSource;
+    available: number;
+    note: string;
+    saleDate: string;
+    saleTime: string;
+  } | null>(null);
 
-  // History filter states
+  // Filter riwayat & laporan penjualan
   const [historyFilter, setHistoryFilter] = useState<HistoryFilterMode>('today');
   const [rangeStart, setRangeStart] = useState(yesterdayStr);
   const [rangeEnd, setRangeEnd] = useState(todayStr);
 
-  // Delete confirmation
+  // Konfirmasi hapus riwayat
   const [confirmDelete, setConfirmDelete] = useState<Sale | null>(null);
   const [deleting, setDeleting] = useState(false);
 
@@ -93,13 +100,15 @@ export const SalesView: React.FC<SalesViewProps> = ({
     );
   }, [cashClosings, saleDate]);
 
-  const matchingProducts = useMemo(() => {
+  const filteredProducts = useMemo(() => {
     const q = search.trim().toLowerCase();
-    if (!q) return products;
-    return products.filter(
+    const sorted = [...products].sort((a, b) => a.name.localeCompare(b.name, 'id'));
+    if (!q) return sorted;
+    return sorted.filter(
       (p) =>
         p.name.toLowerCase().includes(q) ||
-        p.barcode.toLowerCase().includes(q)
+        p.barcode.toLowerCase().includes(q) ||
+        p.category.toLowerCase().includes(q)
     );
   }, [products, search]);
 
@@ -108,15 +117,142 @@ export const SalesView: React.FC<SalesViewProps> = ({
     [products, selectedProductId]
   );
 
+  const qtyNum = Math.max(0, Math.round(Number(qty) || 0));
   const availableStock = selectedProduct
     ? stockSource === 'display'
-      ? selectedProduct.stokDisplay
-      : selectedProduct.stokGudang
+      ? Number(selectedProduct.stokDisplay || 0)
+      : Number(selectedProduct.stokGudang || 0)
+    : 0;
+  const isInsufficientStock = Boolean(
+    selectedProduct && qtyNum > 0 && qtyNum > availableStock
+  );
+
+  const estimatedTotal = selectedProduct ? qtyNum * Number(selectedProduct.hargaJual || 0) : 0;
+  const estimatedProfit = selectedProduct
+    ? qtyNum * (Number(selectedProduct.hargaJual || 0) - Number(selectedProduct.hargaBeli || 0))
     : 0;
 
-  const isStockInsufficient = Boolean(selectedProduct) && qty > availableStock;
-  const stockShortfall = isStockInsufficient ? qty - availableStock : 0;
+  const handleDateChange = (nextDate: string) => {
+    if (!nextDate) {
+      setSaleDate(todayStr);
+      return;
+    }
+    if (nextDate > todayStr) {
+      setSaleDate(todayStr);
+      onNotify('error', 'Tanggal penjualan tidak boleh memilih tanggal masa depan / besok.');
+      return;
+    }
+    setSaleDate(nextDate);
+  };
 
+  const handleBarcodeMatch = (code: string) => {
+    const trimmed = code.trim().toLowerCase();
+    const exact = products.find((p) => p.barcode.trim().toLowerCase() === trimmed);
+    if (exact) {
+      setSelectedProductId(exact.id);
+      setSearch(exact.name);
+      onNotify('success', `Barang dipilih: ${exact.name}`);
+    } else {
+      setSearch(code);
+      onNotify('info', `Barcode "${code}" tidak cocok persis dengan barang yang ada.`);
+    }
+  };
+
+  const executeSaveSale = async (
+    product: Product,
+    safeQty: number,
+    source: StockSource,
+    saleNote: string,
+    targetDate: string,
+    targetTime: string,
+    allowInsufficientStock: boolean
+  ) => {
+    setSubmitting(true);
+    try {
+      await onRecordSale(product, safeQty, source, saleNote, {
+        saleDate: targetDate,
+        saleTime: targetTime,
+        allowInsufficientStock,
+      });
+
+      const latestToday = getLocalDateInput();
+      const dateText = formatDateShortId(targetDate);
+      onNotify(
+        'success',
+        targetDate < latestToday
+          ? `Penjualan susulan (${dateText}) tersimpan: ${product.name} × ${safeQty}`
+          : `Penjualan tersimpan: ${product.name} × ${safeQty}`
+      );
+      setQty('1');
+      setNote('');
+      if (targetDate === latestToday) {
+        setSaleTime(getCurrentTimeInput());
+      }
+      setStockConfirm(null);
+    } catch (err) {
+      onNotify('error', err instanceof Error ? err.message : 'Gagal menyimpan penjualan.');
+    } finally {
+      setSubmitting(false);
+    }
+  };
+
+  const handleSubmit = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (submitting) return;
+
+    const latestToday = getLocalDateInput();
+    if (!saleDate || saleDate > latestToday) {
+      onNotify('error', 'Tanggal penjualan tidak boleh memilih tanggal masa depan / besok.');
+      return;
+    }
+
+    if (!selectedProduct) {
+      onNotify('error', 'Pilih barang terlebih dahulu.');
+      return;
+    }
+
+    if (qtyNum < 1) {
+      onNotify('error', 'Jumlah penjualan minimal 1.');
+      return;
+    }
+
+    const currentAvail =
+      stockSource === 'display'
+        ? Number(selectedProduct.stokDisplay || 0)
+        : Number(selectedProduct.stokGudang || 0);
+
+    if (qtyNum > currentAvail) {
+      if (!isAdmin) {
+        onNotify(
+          'error',
+          `Stok ${stockSource === 'display' ? 'Display' : 'Gudang'} tidak cukup (tersedia ${currentAvail}, dijual ${qtyNum}). Hubungi admin untuk konfirmasi.`
+        );
+        return;
+      }
+      setStockConfirm({
+        product: selectedProduct,
+        qty: qtyNum,
+        stockSource,
+        available: currentAvail,
+        note,
+        saleDate,
+        saleTime,
+      });
+      return;
+    }
+
+    await executeSaveSale(
+      selectedProduct,
+      qtyNum,
+      stockSource,
+      note,
+      saleDate,
+      saleTime,
+      false
+    );
+  };
+
+  // === Riwayat & Laporan Penjualan ===
   const filteredSales = useMemo(() => {
     if (historyFilter === 'today') {
       return sales.filter((s) => getSaleDateString(s) === todayStr);
@@ -148,122 +284,6 @@ export const SalesView: React.FC<SalesViewProps> = ({
     [filteredSales]
   );
 
-  const handleDateChange = (nextDate: string) => {
-    if (!nextDate) {
-      setSaleDate(todayStr);
-      return;
-    }
-    if (nextDate > todayStr) {
-      setSaleDate(todayStr);
-      onNotify('error', 'Tanggal penjualan tidak boleh memilih tanggal masa depan / besok.');
-      return;
-    }
-    setSaleDate(nextDate);
-  };
-
-  const handleBarcodeMatch = (code: string) => {
-    setSearch(code);
-    const exact = products.find(
-      (p) => p.barcode.trim().toLowerCase() === code.trim().toLowerCase()
-    );
-    if (exact) {
-      setSelectedProductId(exact.id);
-      setQty(1);
-      onNotify('success', `Barang dipilih: ${exact.name}`);
-    } else {
-      onNotify('info', `Barcode "${code}" tidak cocok persis dengan barang yang ada.`);
-    }
-  };
-
-  const executeSaveSale = async (allowInsufficientStock: boolean) => {
-    if (!selectedProduct) return;
-    if (submitLockRef.current) return;
-
-    const latestToday = getLocalDateInput();
-    if (saleDate > latestToday) {
-      onNotify('error', 'Tanggal penjualan tidak boleh memilih tanggal masa depan / besok.');
-      return;
-    }
-
-    submitLockRef.current = true;
-    setSubmitting(true);
-    try {
-      await onRecordSale(selectedProduct, qty, stockSource, note, {
-        saleDate,
-        saleTime,
-        allowInsufficientStock,
-      });
-
-      const tanggalLabel = formatDateShortId(saleDate);
-      onNotify(
-        'success',
-        `Penjualan tanggal ${tanggalLabel} tersimpan, stok sudah dikurangi`
-      );
-      setShortStockModalOpen(false);
-      setQty(1);
-      setNote('');
-
-      // Sync filter so the saved transaction is immediately visible in its report date
-      if (saleDate === latestToday) {
-        setHistoryFilter('today');
-        setSaleTime(getCurrentTimeInput());
-      } else if (saleDate === yesterdayStr) {
-        setHistoryFilter('yesterday');
-      } else {
-        setRangeStart(saleDate);
-        setRangeEnd(saleDate);
-        setHistoryFilter('range');
-      }
-    } catch (err) {
-      onNotify('error', err instanceof Error ? err.message : 'Gagal mencatat penjualan.');
-    } finally {
-      setSubmitting(false);
-      submitLockRef.current = false;
-    }
-  };
-
-  const handleSubmit = async (e: React.FormEvent) => {
-    e.preventDefault();
-    if (submitting || submitLockRef.current) return;
-
-    const latestToday = getLocalDateInput();
-    if (!saleDate || saleDate > latestToday) {
-      onNotify('error', 'Tanggal penjualan tidak boleh memilih tanggal masa depan / besok.');
-      return;
-    }
-
-    if (!selectedProduct) {
-      onNotify('error', 'Pilih barang yang terjual terlebih dahulu.');
-      return;
-    }
-
-    if (!Number.isFinite(qty) || qty < 1) {
-      onNotify('error', 'Jumlah terjual minimal 1.');
-      return;
-    }
-
-    if (qty > availableStock) {
-      setShortStockModalOpen(true);
-      return;
-    }
-
-    await executeSaveSale(false);
-  };
-
-  const handleConfirmDelete = async () => {
-    if (!confirmDelete) return;
-    setDeleting(true);
-    try {
-      await onDeleteSale(confirmDelete);
-      onNotify('success', 'Catatan penjualan dihapus.');
-      setConfirmDelete(null);
-    } catch (err) {
-      onNotify('error', err instanceof Error ? err.message : 'Gagal menghapus penjualan.');
-    } finally {
-      setDeleting(false);
-    }
-  };
-
   const historyLabel = useMemo(() => {
     if (historyFilter === 'today') return `Hari Ini (${formatDateShortId(todayStr)})`;
     if (historyFilter === 'yesterday') return `Kemarin (${formatDateShortId(yesterdayStr)})`;
@@ -280,26 +300,42 @@ export const SalesView: React.FC<SalesViewProps> = ({
     return 'Semua Tanggal';
   }, [historyFilter, todayStr, yesterdayStr, rangeStart, rangeEnd]);
 
+  const handleConfirmDelete = async () => {
+    if (!confirmDelete) return;
+    setDeleting(true);
+    try {
+      await onDeleteSale(confirmDelete);
+      onNotify('success', 'Catatan penjualan dihapus.');
+      setConfirmDelete(null);
+    } catch (err) {
+      onNotify('error', err instanceof Error ? err.message : 'Gagal menghapus penjualan.');
+    } finally {
+      setDeleting(false);
+    }
+  };
+
   return (
-    <div className="grid grid-cols-1 lg:grid-cols-12 gap-5 items-start">
-      {/* Record Sale Card */}
-      <section className="lg:col-span-5 bg-white border border-slate-200 rounded-2xl p-5 space-y-4">
+    <div className="space-y-4 pb-6">
+      {/* === FORM PENCATATAN PENJUALAN (VERSI AWAL) === */}
+      <section className="bg-white border border-slate-200 rounded-2xl p-4 sm:p-5 space-y-4">
         <div className="flex items-center gap-2.5">
           <div className="w-9 h-9 rounded-xl bg-red-50 text-red-600 flex items-center justify-center shrink-0">
             <ShoppingBag className="w-5 h-5" />
           </div>
           <div>
             <h2 className="text-base font-bold text-slate-900">Catat Penjualan</h2>
-            <p className="text-xs text-slate-500">Otomatis memotong stok Display / Gudang</p>
+            <p className="text-xs text-slate-500">
+              Pilih barang, jumlah, dan sumber stok — stok berkurang otomatis
+            </p>
           </div>
         </div>
 
         <form onSubmit={handleSubmit} className="space-y-4">
-          {/* 1. Menu Tanggal & Jam Penjualan (Paling Atas, Besar & Nyaman di HP) */}
+          {/* Tanggal Penjualan & Jam (mendukung Penjualan Susulan / backdate) */}
           <div
-            className={`rounded-2xl border p-3.5 space-y-3 transition-colors ${
+            className={`rounded-xl border p-3.5 space-y-2.5 transition-colors ${
               isBackdatedForm
-                ? 'bg-amber-50/70 border-amber-300'
+                ? 'bg-amber-50/80 border-amber-300'
                 : 'bg-red-50/40 border-red-200'
             }`}
           >
@@ -308,17 +344,19 @@ export const SalesView: React.FC<SalesViewProps> = ({
                 htmlFor="sale-date-input"
                 className="text-xs font-bold text-slate-800 inline-flex items-center gap-1.5"
               >
-                <Calendar className={`w-4 h-4 ${isBackdatedForm ? 'text-amber-600' : 'text-red-600'}`} />
+                <Calendar
+                  className={`w-4 h-4 ${isBackdatedForm ? 'text-amber-600' : 'text-red-600'}`}
+                />
                 Tanggal Penjualan
               </label>
               <div className="flex items-center gap-1.5">
                 <button
                   type="button"
                   onClick={() => setSaleDate(todayStr)}
-                  className={`min-h-[34px] px-3 rounded-lg text-xs font-bold border transition-colors ${
+                  className={`min-h-[32px] px-2.5 rounded-lg text-[11px] font-bold border transition-colors ${
                     saleDate === todayStr
                       ? 'bg-red-600 text-white border-red-600'
-                      : 'bg-white text-slate-700 border-slate-300 hover:bg-slate-50'
+                      : 'bg-white text-slate-700 border-slate-300'
                   }`}
                 >
                   Hari Ini
@@ -326,10 +364,10 @@ export const SalesView: React.FC<SalesViewProps> = ({
                 <button
                   type="button"
                   onClick={() => setSaleDate(yesterdayStr)}
-                  className={`min-h-[34px] px-3 rounded-lg text-xs font-bold border transition-colors ${
+                  className={`min-h-[32px] px-2.5 rounded-lg text-[11px] font-bold border transition-colors ${
                     saleDate === yesterdayStr
                       ? 'bg-amber-500 text-white border-amber-500'
-                      : 'bg-white text-slate-700 border-slate-300 hover:bg-slate-50'
+                      : 'bg-white text-slate-700 border-slate-300'
                   }`}
                 >
                   Kemarin
@@ -337,59 +375,41 @@ export const SalesView: React.FC<SalesViewProps> = ({
               </div>
             </div>
 
-            <div className="grid grid-cols-1 sm:grid-cols-12 gap-2.5">
-              <div className="sm:col-span-7">
+            <div className="grid grid-cols-12 gap-2">
+              <input
+                id="sale-date-input"
+                type="date"
+                max={todayStr}
+                value={saleDate}
+                onChange={(e) => handleDateChange(e.target.value)}
+                className={`col-span-7 min-h-[46px] px-3 rounded-xl border bg-white text-sm font-bold text-slate-900 focus:outline-none focus:ring-2 ${
+                  isBackdatedForm
+                    ? 'border-amber-400 focus:ring-amber-400'
+                    : 'border-red-300 focus:ring-red-500'
+                }`}
+              />
+              <div className="col-span-5 relative">
+                <Clock className="w-3.5 h-3.5 text-slate-400 absolute left-2.5 top-1/2 -translate-y-1/2 pointer-events-none" />
                 <input
-                  id="sale-date-input"
-                  type="date"
-                  required
-                  max={todayStr}
-                  value={saleDate}
-                  onChange={(e) => handleDateChange(e.target.value)}
-                  className={`w-full min-h-[52px] px-3.5 rounded-xl border bg-white text-base font-bold text-slate-900 focus:outline-none focus:ring-2 ${
-                    isBackdatedForm
-                      ? 'border-amber-400 focus:ring-amber-400'
-                      : 'border-red-300 focus:ring-red-500'
-                  }`}
-                />
-              </div>
-              <div className="sm:col-span-5 relative">
-                <label htmlFor="sale-time-input" className="sr-only">
-                  Jam Penjualan (opsional)
-                </label>
-                <Clock className="w-4 h-4 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none" />
-                <input
-                  id="sale-time-input"
                   type="time"
                   value={saleTime}
                   onChange={(e) => setSaleTime(e.target.value)}
-                  aria-label="Jam Penjualan (opsional)"
-                  className="w-full min-h-[52px] pl-9 pr-3 rounded-xl border border-slate-300 bg-white text-base font-semibold text-slate-900 focus:outline-none focus:ring-2 focus:ring-red-500"
+                  aria-label="Jam Penjualan"
+                  className="w-full min-h-[46px] pl-8 pr-2 rounded-xl border border-slate-300 bg-white text-sm font-semibold text-slate-900 focus:outline-none focus:ring-2 focus:ring-red-500"
                 />
               </div>
             </div>
 
-            <p className="text-[11px] text-slate-600 flex items-center justify-between gap-2">
-              <span>Dipilih: <strong className="text-slate-900">{formatDateShortId(saleDate)}</strong></span>
-              <span className="text-slate-500">Jam (opsional)</span>
-            </p>
-
-            {/* Automatic Yellow Badge when Backdated */}
             {isBackdatedForm && (
               <div
                 role="status"
-                className="flex items-start gap-2 rounded-xl bg-amber-100 border border-amber-300 px-3 py-2.5 text-amber-900"
+                className="flex items-center gap-2 rounded-lg bg-amber-100 border border-amber-300 px-2.5 py-1.5 text-xs text-amber-950"
               >
-                <AlertTriangle className="w-4 h-4 text-amber-700 shrink-0 mt-0.5" />
-                <div className="text-xs leading-relaxed">
-                  <span className="inline-block px-2 py-0.5 rounded-md bg-amber-400/90 text-amber-950 font-extrabold text-[11px] mr-1.5">
-                    Penjualan Susulan
-                  </span>
-                  <span>
-                    Transaksi masuk laporan <strong>{formatDateShortId(saleDate)}</strong>,
-                    sedangkan tanggal input hari ini tetap tersimpan untuk audit.
-                  </span>
-                </div>
+                <AlertTriangle className="w-3.5 h-3.5 text-amber-700 shrink-0" />
+                <span className="font-extrabold">Penjualan Susulan</span>
+                <span className="text-[11px] text-amber-800 truncate">
+                  ({formatDateShortId(saleDate)})
+                </span>
               </div>
             )}
 
@@ -402,197 +422,247 @@ export const SalesView: React.FC<SalesViewProps> = ({
             {closedDateMatch && (
               <div
                 role="alert"
-                className="flex items-start gap-2 rounded-xl bg-red-50 border border-red-300 px-3 py-2.5 text-red-900"
+                className="flex items-start gap-2 rounded-lg bg-red-50 border border-red-300 px-2.5 py-2 text-[11px] text-red-900 leading-snug"
               >
-                <AlertTriangle className="w-4 h-4 text-red-600 shrink-0 mt-0.5" />
-                <div className="text-xs leading-relaxed">
-                  <strong>Peringatan Tutup Kas:</strong> Kas tanggal{' '}
-                  <strong>{formatDateShortId(saleDate)}</strong> ({closedDateMatch.shift}) sudah
-                  ditutup oleh <strong>{closedDateMatch.cashierName}</strong>.{' '}
+                <AlertTriangle className="w-3.5 h-3.5 text-red-600 shrink-0 mt-0.5" />
+                <span>
+                  <strong>Kas sudah ditutup</strong> oleh{' '}
+                  <strong>{closedDateMatch.cashierName}</strong> ({closedDateMatch.shift}).{' '}
                   {isAdmin
-                    ? 'Sebagai admin, pastikan tutup kas tanggal ini disesuaikan atau dibatalkan dulu jika perlu.'
-                    : 'Harap lapor ke admin karena transaksi ini masuk ke tanggal kas yang sudah terkunci.'}
+                    ? 'Periksa atau batalkan tutup kas jika perlu.'
+                    : 'Harap lapor ke admin.'}
+                </span>
+              </div>
+            )}
+          </div>
+
+          {/* Cari / Scan Barcode + Dropdown Pilih Barang */}
+          <div className="space-y-2.5">
+            <label className="block text-xs font-bold text-slate-700">
+              Pilih Barang *
+            </label>
+            <div className="flex gap-2">
+              <div className="relative flex-1">
+                <Search className="w-4 h-4 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2" />
+                <input
+                  type="text"
+                  value={search}
+                  onChange={(e) => setSearch(e.target.value)}
+                  placeholder="Cari nama barang atau barcode..."
+                  className="w-full min-h-[44px] pl-9 pr-8 rounded-xl border border-slate-300 text-sm focus:outline-none focus:ring-2 focus:ring-red-500"
+                />
+                {search && (
+                  <button
+                    type="button"
+                    onClick={() => setSearch('')}
+                    aria-label="Hapus pencarian"
+                    className="absolute right-2 top-1/2 -translate-y-1/2 w-7 h-7 rounded-lg hover:bg-slate-100 flex items-center justify-center text-slate-400"
+                  >
+                    <X className="w-4 h-4" />
+                  </button>
+                )}
+              </div>
+              <button
+                type="button"
+                onClick={() => onOpenScanner(handleBarcodeMatch)}
+                className="min-h-[44px] px-3.5 rounded-xl border border-slate-300 bg-white hover:bg-slate-50 text-slate-700 text-xs font-bold inline-flex items-center gap-1.5 shrink-0"
+              >
+                <Camera className="w-4 h-4 text-red-600" />
+                Scan
+              </button>
+            </div>
+
+            <select
+              value={selectedProductId}
+              onChange={(e) => setSelectedProductId(e.target.value)}
+              required
+              className="w-full min-h-[46px] px-3 rounded-xl border border-slate-300 bg-white text-sm font-medium text-slate-900 focus:outline-none focus:ring-2 focus:ring-red-500"
+            >
+              <option value="">
+                {filteredProducts.length === 0
+                  ? '-- Barang tidak ditemukan --'
+                  : `-- Pilih Barang (${filteredProducts.length}) --`}
+              </option>
+              {filteredProducts.map((p) => (
+                <option key={p.id} value={p.id}>
+                  {p.name} (Display: {p.stokDisplay} | Gudang: {p.stokGudang}) —{' '}
+                  {formatRupiah(p.hargaJual)}
+                </option>
+              ))}
+            </select>
+
+            {selectedProduct && (
+              <div className="rounded-xl bg-slate-50 border border-slate-200 px-3.5 py-2.5 flex flex-wrap items-center justify-between gap-2 text-xs">
+                <div className="space-y-0.5 min-w-0">
+                  <p className="font-bold text-slate-900 truncate">{selectedProduct.name}</p>
+                  <p className="text-slate-500 font-mono">
+                    {selectedProduct.barcode} · {selectedProduct.category}
+                  </p>
+                </div>
+                <div className="text-right tabular-nums shrink-0">
+                  <p className="font-extrabold text-red-600">
+                    {formatRupiah(selectedProduct.hargaJual)}
+                    {selectedProduct.unit ? ` / ${selectedProduct.unit}` : ''}
+                  </p>
+                  <p className="text-[11px] text-slate-600">
+                    Display: <strong>{selectedProduct.stokDisplay}</strong> · Gudang:{' '}
+                    <strong>{selectedProduct.stokGudang}</strong>
+                  </p>
                 </div>
               </div>
             )}
           </div>
 
-          {/* Search + Scan */}
-          <div className="flex gap-2">
-            <div className="relative flex-1">
-              <Search className="w-4 h-4 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2" />
-              <input
-                type="text"
-                value={search}
-                onChange={(e) => setSearch(e.target.value)}
-                placeholder="Cari barang atau barcode..."
-                className="w-full min-h-[44px] pl-9 pr-3 rounded-xl border border-slate-300 text-sm focus:outline-none focus:ring-2 focus:ring-red-500"
-              />
+          {/* Sumber Stok & Jumlah (Qty) */}
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+            <div>
+              <span className="block text-xs font-bold text-slate-700 mb-1.5">
+                Ambil dari Stok
+              </span>
+              <div className="grid grid-cols-2 gap-1.5 p-1 bg-slate-100 rounded-xl">
+                <button
+                  type="button"
+                  onClick={() => setStockSource('display')}
+                  className={`min-h-[40px] rounded-lg text-xs font-bold transition-colors ${
+                    stockSource === 'display'
+                      ? 'bg-red-600 text-white shadow-xs'
+                      : 'text-slate-600 hover:text-slate-900'
+                  }`}
+                >
+                  Display
+                  {selectedProduct ? ` (${selectedProduct.stokDisplay})` : ''}
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setStockSource('gudang')}
+                  className={`min-h-[40px] rounded-lg text-xs font-bold transition-colors ${
+                    stockSource === 'gudang'
+                      ? 'bg-red-600 text-white shadow-xs'
+                      : 'text-slate-600 hover:text-slate-900'
+                  }`}
+                >
+                  Gudang
+                  {selectedProduct ? ` (${selectedProduct.stokGudang})` : ''}
+                </button>
+              </div>
             </div>
-            <button
-              type="button"
-              onClick={() => onOpenScanner(handleBarcodeMatch)}
-              className="min-h-[44px] px-3 rounded-xl border border-slate-300 bg-white hover:bg-slate-50 text-slate-700 text-xs font-semibold inline-flex items-center gap-1.5 shrink-0"
+
+            <div>
+              <label
+                htmlFor="sale-qty-input"
+                className="block text-xs font-bold text-slate-700 mb-1.5"
+              >
+                Jumlah (Qty) *
+              </label>
+              <div className="flex items-center gap-2">
+                <button
+                  type="button"
+                  onClick={() => setQty(String(Math.max(1, qtyNum - 1)))}
+                  aria-label="Kurangi jumlah"
+                  className="min-w-[44px] min-h-[44px] rounded-xl border border-slate-300 bg-white hover:bg-slate-50 flex items-center justify-center text-slate-700"
+                >
+                  <Minus className="w-4 h-4" />
+                </button>
+                <input
+                  id="sale-qty-input"
+                  type="number"
+                  min={1}
+                  max={1000000}
+                  required
+                  value={qty}
+                  onChange={(e) => setQty(e.target.value)}
+                  className="flex-1 min-h-[44px] px-3 rounded-xl border border-slate-300 text-center text-sm font-mono font-bold tabular-nums focus:outline-none focus:ring-2 focus:ring-red-500"
+                />
+                <button
+                  type="button"
+                  onClick={() => setQty(String(qtyNum + 1))}
+                  aria-label="Tambah jumlah"
+                  className="min-w-[44px] min-h-[44px] rounded-xl bg-red-600 hover:bg-red-700 text-white flex items-center justify-center"
+                >
+                  <Plus className="w-4 h-4" />
+                </button>
+              </div>
+            </div>
+          </div>
+
+          {isInsufficientStock && (
+            <div className="flex items-start gap-2 rounded-xl bg-amber-50 border border-amber-300 px-3 py-2 text-xs text-amber-900">
+              <AlertTriangle className="w-4 h-4 text-amber-600 shrink-0 mt-0.5" />
+              <span>
+                Stok {stockSource === 'display' ? 'Display' : 'Gudang'} saat ini hanya{' '}
+                <strong>{availableStock}</strong>, sedangkan jumlah jual{' '}
+                <strong>{qtyNum}</strong>.{' '}
+                {isAdmin
+                  ? 'Anda akan diminta konfirmasi sebelum menyimpan.'
+                  : 'Hubungi admin untuk menyimpan transaksi ini.'}
+              </span>
+            </div>
+          )}
+
+          {/* Catatan (Opsional) */}
+          <div>
+            <label
+              htmlFor="sale-note-input"
+              className="block text-xs font-bold text-slate-700 mb-1.5"
             >
-              <Camera className="w-4 h-4 text-red-600" />
-              Scan
-            </button>
-          </div>
-
-          <div>
-            <label className="block text-xs font-semibold text-slate-700 mb-1.5">
-              Pilih Barang *
-            </label>
-            <select
-              required
-              value={selectedProductId}
-              onChange={(e) => {
-                setSelectedProductId(e.target.value);
-                setQty(1);
-              }}
-              className="w-full min-h-[44px] px-3 rounded-xl border border-slate-300 bg-white text-sm focus:outline-none focus:ring-2 focus:ring-red-500"
-            >
-              <option value="">-- Pilih Barang ({matchingProducts.length}) --</option>
-              {matchingProducts.map((p) => (
-                <option key={p.id} value={p.id}>
-                  {p.name} — {formatRupiah(p.hargaJual)} (D:{p.stokDisplay} | G:{p.stokGudang})
-                </option>
-              ))}
-            </select>
-          </div>
-
-          {/* Stock Source Switch */}
-          <div>
-            <label className="block text-xs font-semibold text-slate-700 mb-1.5">
-              Ambil dari Stok
-            </label>
-            <div className="grid grid-cols-2 gap-2">
-              <button
-                type="button"
-                onClick={() => setStockSource('display')}
-                className={`min-h-[44px] px-3 rounded-xl border text-xs font-semibold transition-colors ${
-                  stockSource === 'display'
-                    ? 'bg-red-600 text-white border-red-600'
-                    : 'bg-white text-slate-700 border-slate-300 hover:bg-slate-50'
-                }`}
-              >
-                Stok Display ({selectedProduct ? selectedProduct.stokDisplay : 0})
-              </button>
-              <button
-                type="button"
-                onClick={() => setStockSource('gudang')}
-                className={`min-h-[44px] px-3 rounded-xl border text-xs font-semibold transition-colors ${
-                  stockSource === 'gudang'
-                    ? 'bg-red-600 text-white border-red-600'
-                    : 'bg-white text-slate-700 border-slate-300 hover:bg-slate-50'
-                }`}
-              >
-                Stok Gudang ({selectedProduct ? selectedProduct.stokGudang : 0})
-              </button>
-            </div>
-          </div>
-
-          {/* Qty Stepper (allows qty > stock to trigger admin warning/confirmation) */}
-          <div>
-            <label className="block text-xs font-semibold text-slate-700 mb-1.5">
-              Jumlah Terjual
-            </label>
-            <div className="flex items-center gap-2">
-              <button
-                type="button"
-                onClick={() => setQty((q) => Math.max(1, q - 1))}
-                aria-label="Kurangi jumlah"
-                className="min-w-[44px] min-h-[44px] rounded-xl border border-slate-300 bg-white hover:bg-slate-50 flex items-center justify-center text-slate-700"
-              >
-                <Minus className="w-4 h-4" />
-              </button>
-              <input
-                type="number"
-                min={1}
-                max={1000000}
-                value={qty}
-                onChange={(e) => setQty(Math.max(1, parseInt(e.target.value || '1', 10)))}
-                className={`flex-1 min-h-[44px] text-center rounded-xl border text-base font-mono font-bold tabular-nums focus:outline-none focus:ring-2 ${
-                  isStockInsufficient
-                    ? 'border-amber-400 bg-amber-50/60 focus:ring-amber-400 text-amber-900'
-                    : 'border-slate-300 focus:ring-red-500'
-                }`}
-              />
-              <button
-                type="button"
-                onClick={() => setQty((q) => Math.min(1000000, q + 1))}
-                aria-label="Tambah jumlah"
-                className="min-w-[44px] min-h-[44px] rounded-xl border border-slate-300 bg-white hover:bg-slate-50 flex items-center justify-center text-slate-700"
-              >
-                <Plus className="w-4 h-4" />
-              </button>
-            </div>
-            {isStockInsufficient && (
-              <p className="mt-1.5 text-xs font-semibold text-amber-800 flex items-center gap-1.5">
-                <AlertTriangle className="w-3.5 h-3.5 text-amber-600 shrink-0" />
-                Stok {stockSource === 'display' ? 'Display' : 'Gudang'} saat ini {availableStock} (kurang {stockShortfall} unit). Perlu konfirmasi admin sebelum simpan.
-              </p>
-            )}
-          </div>
-
-          <div>
-            <label className="block text-xs font-semibold text-slate-700 mb-1.5">
-              Catatan (Opsional)
+              Catatan / Metode Bayar (Opsional)
             </label>
             <input
+              id="sale-note-input"
               type="text"
               maxLength={250}
               value={note}
               onChange={(e) => setNote(e.target.value)}
-              placeholder="Contoh: Pembeli tunai"
+              placeholder="Contoh: Tunai, QRIS, Transfer, Piutang, atau nama pembeli"
               className="w-full min-h-[44px] px-3.5 rounded-xl border border-slate-300 text-sm focus:outline-none focus:ring-2 focus:ring-red-500"
             />
           </div>
 
-          {/* Total Preview */}
-          <div className="p-3.5 rounded-xl bg-slate-50 border border-slate-200 flex items-center justify-between">
-            <span className="text-xs font-semibold text-slate-600">Total Penjualan</span>
-            <span className="text-lg font-extrabold text-red-600 font-mono tabular-nums">
-              {formatRupiah(selectedProduct ? selectedProduct.hargaJual * qty : 0)}
-            </span>
-          </div>
-
-          <button
-            type="submit"
-            disabled={submitting || !selectedProduct || isFutureDate}
-            className={`w-full min-h-[50px] rounded-xl text-white text-sm font-bold transition-colors shadow-xs inline-flex items-center justify-center gap-2 disabled:bg-slate-300 disabled:cursor-not-allowed ${
-              isBackdatedForm
-                ? 'bg-amber-600 hover:bg-amber-700'
-                : 'bg-red-600 hover:bg-red-700'
-            }`}
-          >
-            {submitting ? (
-              <>
-                <Loader2 className="w-4 h-4 animate-spin" />
-                Menyimpan...
-              </>
-            ) : isBackdatedForm ? (
-              `Simpan Penjualan Susulan (${formatDateShortId(saleDate)})`
-            ) : (
-              'Simpan Penjualan'
-            )}
-          </button>
-        </form>
-      </section>
-
-      {/* Sales History & Report */}
-      <section className="lg:col-span-7 bg-white border border-slate-200 rounded-2xl overflow-hidden">
-        <div className="px-4 py-3.5 border-b border-slate-200 space-y-3">
-          <div className="flex flex-wrap items-center justify-between gap-2">
+          {/* Ringkasan Total & Estimasi Laba */}
+          <div className="rounded-xl bg-slate-50 border border-slate-200 px-4 py-3 flex items-center justify-between gap-3">
             <div>
-              <h3 className="text-sm font-bold text-slate-900">Riwayat &amp; Laporan Penjualan</h3>
-              <p className="text-xs text-slate-500">
-                Periode Tanggal Penjualan: <span className="font-semibold text-slate-700">{historyLabel}</span>
+              <p className="text-[11px] font-semibold text-slate-500">Total Penjualan</p>
+              <p className="text-lg font-extrabold text-red-600 font-mono tabular-nums">
+                {formatRupiah(estimatedTotal)}
+              </p>
+            </div>
+            <div className="text-right">
+              <p className="text-[11px] font-semibold text-slate-500">Estimasi Laba</p>
+              <p
+                className={`text-sm font-bold font-mono tabular-nums ${
+                  estimatedProfit >= 0 ? 'text-emerald-700' : 'text-red-600'
+                }`}
+              >
+                {formatRupiah(estimatedProfit)}
               </p>
             </div>
           </div>
 
-          {/* Filter Tabs by Sale Date */}
+          <button
+            type="submit"
+            disabled={submitting || !selectedProduct || qtyNum < 1}
+            className="w-full min-h-[48px] rounded-xl bg-red-600 hover:bg-red-700 disabled:bg-slate-300 text-white text-sm font-bold shadow-xs transition-colors"
+          >
+            {submitting
+              ? 'Menyimpan Penjualan...'
+              : isBackdatedForm
+              ? 'Simpan Penjualan Susulan'
+              : 'Simpan Penjualan'}
+          </button>
+        </form>
+      </section>
+
+      {/* === RIWAYAT & LAPORAN PENJUALAN === */}
+      <section className="bg-white border border-slate-200 rounded-2xl overflow-hidden">
+        <div className="px-4 py-3.5 border-b border-slate-200 space-y-3">
+          <div>
+            <h3 className="text-sm font-bold text-slate-900">Riwayat &amp; Laporan Penjualan</h3>
+            <p className="text-xs text-slate-500">
+              Periode Tanggal Penjualan:{' '}
+              <span className="font-semibold text-slate-700">{historyLabel}</span>
+            </p>
+          </div>
+
           <div className="grid grid-cols-4 gap-1 p-1 bg-slate-100 rounded-xl">
             {(
               [
@@ -617,7 +687,6 @@ export const SalesView: React.FC<SalesViewProps> = ({
             ))}
           </div>
 
-          {/* Custom Date Range Picker */}
           {historyFilter === 'range' && (
             <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5 pt-1">
               <div>
@@ -629,7 +698,7 @@ export const SalesView: React.FC<SalesViewProps> = ({
                   max={todayStr}
                   value={rangeStart}
                   onChange={(e) => setRangeStart(e.target.value)}
-                  className="w-full min-h-[46px] px-3 rounded-xl border border-slate-300 bg-white text-sm font-semibold focus:outline-none focus:ring-2 focus:ring-red-500"
+                  className="w-full min-h-[44px] px-3 rounded-xl border border-slate-300 bg-white text-sm font-semibold focus:outline-none focus:ring-2 focus:ring-red-500"
                 />
               </div>
               <div>
@@ -641,13 +710,12 @@ export const SalesView: React.FC<SalesViewProps> = ({
                   max={todayStr}
                   value={rangeEnd}
                   onChange={(e) => setRangeEnd(e.target.value)}
-                  className="w-full min-h-[46px] px-3 rounded-xl border border-slate-300 bg-white text-sm font-semibold focus:outline-none focus:ring-2 focus:ring-red-500"
+                  className="w-full min-h-[44px] px-3 rounded-xl border border-slate-300 bg-white text-sm font-semibold focus:outline-none focus:ring-2 focus:ring-red-500"
                 />
               </div>
             </div>
           )}
 
-          {/* Summary KPI Strip following filtered saleDate */}
           <div className="grid grid-cols-3 gap-2 pt-1">
             <div className="rounded-xl bg-slate-50 border border-slate-200 px-3 py-2.5">
               <p className="text-[11px] font-semibold text-slate-500">Transaksi</p>
@@ -685,10 +753,16 @@ export const SalesView: React.FC<SalesViewProps> = ({
                   className="px-4 py-3.5 flex items-start justify-between gap-3 hover:bg-slate-50/70"
                 >
                   <div className="min-w-0 space-y-1">
-                    <p className="text-sm font-bold text-slate-900 truncate">{sale.productName}</p>
+                    <p className="text-sm font-bold text-slate-900 truncate">
+                      {sale.productName}
+                    </p>
                     <p className="text-xs text-slate-600 tabular-nums">
                       {sale.qty} pcs &times; {formatRupiah(sale.hargaJual)} ·{' '}
-                      {sale.stockSource === 'display' ? 'Display' : 'Gudang'}
+                      {sale.paymentMethod
+                        ? sale.paymentMethod.toUpperCase()
+                        : sale.stockSource === 'display'
+                        ? 'Display'
+                        : 'Gudang'}
                     </p>
                     <p className="text-xs text-slate-500 inline-flex items-center gap-1 flex-wrap tabular-nums">
                       <Calendar className="w-3.5 h-3.5 text-red-600 shrink-0" />
@@ -706,15 +780,8 @@ export const SalesView: React.FC<SalesViewProps> = ({
                         </span>
                       </div>
                     )}
-                    {typeof sale.stockShortfall === 'number' && sale.stockShortfall > 0 && (
-                      <p className="text-[11px] font-semibold text-amber-700">
-                        Konfirmasi admin: selisih stok kurang {sale.stockShortfall} unit
-                      </p>
-                    )}
                     {sale.note && (
-                      <p className="text-xs text-slate-400 truncate">
-                        Catatan: {sale.note}
-                      </p>
+                      <p className="text-xs text-slate-400 truncate">Catatan: {sale.note}</p>
                     )}
                   </div>
 
@@ -743,8 +810,8 @@ export const SalesView: React.FC<SalesViewProps> = ({
         )}
       </section>
 
-      {/* Insufficient Stock Warning / Admin Confirmation Modal */}
-      {shortStockModalOpen && selectedProduct && (
+      {/* Konfirmasi Admin jika stok kurang */}
+      {stockConfirm && (
         <div className="fixed inset-0 z-50 bg-black/55 backdrop-blur-xs flex items-center justify-center p-4">
           <div className="w-full max-w-sm bg-white rounded-2xl p-5 shadow-xl space-y-4">
             <div className="flex items-start gap-3">
@@ -752,63 +819,52 @@ export const SalesView: React.FC<SalesViewProps> = ({
                 <AlertTriangle className="w-5 h-5" />
               </div>
               <div>
-                <h3 className="text-base font-bold text-slate-900">
-                  {isAdmin ? 'Stok Kurang — Konfirmasi Admin' : 'Stok Tidak Mencukupi'}
-                </h3>
-                <p className="text-xs text-slate-600 mt-1 leading-relaxed">
-                  Stok {stockSource === 'display' ? 'Display' : 'Gudang'} untuk{' '}
-                  <strong className="text-slate-900">{selectedProduct.name}</strong> saat ini{' '}
-                  <strong>{availableStock}</strong> unit, sedangkan jumlah penjualan{' '}
-                  <strong>{qty}</strong> unit (kurang <strong>{stockShortfall}</strong> unit).
+                <h3 className="text-base font-bold text-slate-900">Stok Tidak Mencukupi</h3>
+                <p className="text-xs text-slate-600 mt-1.5 leading-relaxed">
+                  Stok{' '}
+                  <strong>
+                    {stockConfirm.stockSource === 'display' ? 'Display' : 'Gudang'}
+                  </strong>{' '}
+                  untuk <strong>{stockConfirm.product.name}</strong> saat ini hanya{' '}
+                  <strong>{stockConfirm.available}</strong>, sedangkan yang dijual{' '}
+                  <strong>{stockConfirm.qty}</strong>. Tetap simpan transaksi ini (stok akan
+                  menjadi 0)?
                 </p>
               </div>
             </div>
-
-            {isAdmin ? (
-              <div className="rounded-xl bg-amber-50 border border-amber-200 p-3 text-xs text-amber-900 leading-relaxed">
-                Jika Anda lanjutkan sebagai admin, stok akan disesuaikan menjadi{' '}
-                <strong>0</strong> dan selisih kurang <strong>{stockShortfall}</strong> unit
-                akan dicatat di riwayat mutasi stok.
-              </div>
-            ) : (
-              <div className="rounded-xl bg-red-50 border border-red-200 p-3 text-xs text-red-800 leading-relaxed">
-                Hubungi admin KDKMP Glagaharum untuk mengonfirmasi transaksi penjualan saat stok
-                sistem lebih kecil dari jumlah terjual.
-              </div>
-            )}
-
             <div className="flex gap-2.5">
               <button
                 type="button"
                 disabled={submitting}
-                onClick={() => setShortStockModalOpen(false)}
+                onClick={() => setStockConfirm(null)}
                 className="flex-1 min-h-[44px] rounded-xl border border-slate-300 text-sm font-semibold text-slate-700"
               >
-                {isAdmin ? 'Batal' : 'Tutup'}
+                Batal
               </button>
-              {isAdmin && (
-                <button
-                  type="button"
-                  disabled={submitting}
-                  onClick={() => executeSaveSale(true)}
-                  className="flex-1 min-h-[44px] rounded-xl bg-amber-600 hover:bg-amber-700 disabled:bg-slate-300 text-white text-sm font-bold inline-flex items-center justify-center gap-1.5"
-                >
-                  {submitting ? (
-                    <>
-                      <Loader2 className="w-4 h-4 animate-spin" />
-                      Menyimpan...
-                    </>
-                  ) : (
-                    'Ya, Lanjutkan'
-                  )}
-                </button>
-              )}
+              <button
+                type="button"
+                disabled={submitting}
+                onClick={() =>
+                  executeSaveSale(
+                    stockConfirm.product,
+                    stockConfirm.qty,
+                    stockConfirm.stockSource,
+                    stockConfirm.note,
+                    stockConfirm.saleDate,
+                    stockConfirm.saleTime,
+                    true
+                  )
+                }
+                className="flex-1 min-h-[44px] rounded-xl bg-amber-500 hover:bg-amber-600 text-white text-sm font-bold"
+              >
+                {submitting ? 'Menyimpan...' : 'Tetap Simpan'}
+              </button>
             </div>
           </div>
         </div>
       )}
 
-      {/* Delete Sale Confirmation */}
+      {/* Konfirmasi Hapus Riwayat Penjualan */}
       {confirmDelete && (
         <div className="fixed inset-0 z-50 bg-black/55 backdrop-blur-xs flex items-center justify-center p-4">
           <div className="w-full max-w-sm bg-white rounded-2xl p-5 shadow-xl space-y-4">

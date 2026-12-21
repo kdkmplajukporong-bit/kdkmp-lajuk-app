@@ -1,5 +1,6 @@
-import React, { useEffect, useState } from 'react';
-import { ArrowRightLeft, Camera, Sparkles, X } from 'lucide-react';
+import React, { useEffect, useRef, useState } from 'react';
+import { ArrowRightLeft, Camera, ImagePlus, Loader2, Sparkles, Trash2, X } from 'lucide-react';
+import { compressProductPhoto } from '../lib/attachmentUtils';
 import { formatRupiah, generateEan13Barcode } from '../lib/formatters';
 import { ProductInput } from '../services/storeService';
 import { Category, Product } from '../types';
@@ -30,9 +31,13 @@ export const ProductFormModal: React.FC<ProductFormModalProps> = ({
   const [minStok, setMinStok] = useState('5');
   const [hargaBeli, setHargaBeli] = useState('0');
   const [hargaJual, setHargaJual] = useState('0');
+  const [photoDataUrl, setPhotoDataUrl] = useState('');
+  const [photoLoading, setPhotoLoading] = useState(false);
   const [moveQty, setMoveQty] = useState('1');
   const [saving, setSaving] = useState(false);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
+  const cameraPhotoRef = useRef<HTMLInputElement | null>(null);
+  const galleryPhotoRef = useRef<HTMLInputElement | null>(null);
 
   useEffect(() => {
     if (!open) return;
@@ -47,6 +52,7 @@ export const ProductFormModal: React.FC<ProductFormModalProps> = ({
       setMinStok(String(editingProduct.minStok));
       setHargaBeli(String(editingProduct.hargaBeli));
       setHargaJual(String(editingProduct.hargaJual));
+      setPhotoDataUrl(editingProduct.photoDataUrl || '');
     } else {
       setName('');
       setBarcode('');
@@ -57,6 +63,7 @@ export const ProductFormModal: React.FC<ProductFormModalProps> = ({
       setMinStok('5');
       setHargaBeli('');
       setHargaJual('');
+      setPhotoDataUrl('');
     }
   }, [open, editingProduct, categories]);
 
@@ -105,6 +112,7 @@ export const ProductFormModal: React.FC<ProductFormModalProps> = ({
       minStok: Math.max(0, parseInt(minStok || '5', 10)),
       hargaBeli: Math.max(0, parseFloat(hargaBeli || '0')),
       hargaJual: Math.max(0, parseFloat(hargaJual || '0')),
+      photoDataUrl,
     };
 
     setSaving(true);
@@ -153,6 +161,114 @@ export const ProductFormModal: React.FC<ProductFormModalProps> = ({
               {errorMsg}
             </div>
           )}
+
+          {/* Foto Produk (Kamera / Galeri) */}
+          <div className="flex items-center gap-3.5 p-3 rounded-2xl bg-slate-50 border border-slate-200">
+            <div className="w-20 h-20 rounded-xl overflow-hidden shrink-0 bg-red-600 text-white flex items-center justify-center border border-slate-200">
+              {photoDataUrl ? (
+                <img
+                  src={photoDataUrl}
+                  alt={name || 'Foto produk'}
+                  className="w-full h-full object-cover"
+                />
+              ) : (
+                <span className="text-2xl font-extrabold tracking-tight">
+                  {(name.trim() || 'K').slice(0, 1).toUpperCase()}
+                </span>
+              )}
+            </div>
+            <div className="flex-1 min-w-0 space-y-2">
+              <div>
+                <p className="text-xs font-bold text-slate-800">
+                  {photoDataUrl ? 'Ganti Foto Produk' : 'Foto Produk (Opsional)'}
+                </p>
+                <p className="text-[11px] text-slate-500">
+                  {photoDataUrl
+                    ? 'Ambil foto asli di rak kapan saja'
+                    : 'Tersimpan di data barang'}
+                </p>
+              </div>
+              <div className="flex flex-wrap gap-1.5">
+                <button
+                  type="button"
+                  disabled={photoLoading}
+                  onClick={() => cameraPhotoRef.current?.click()}
+                  className="min-h-[36px] px-2.5 rounded-lg bg-red-600 hover:bg-red-700 text-white text-[11px] font-bold inline-flex items-center gap-1"
+                >
+                  <Camera className="w-3.5 h-3.5" />
+                  {photoDataUrl ? 'Ganti (Kamera)' : 'Kamera'}
+                </button>
+                <button
+                  type="button"
+                  disabled={photoLoading}
+                  onClick={() => galleryPhotoRef.current?.click()}
+                  className="min-h-[36px] px-2.5 rounded-lg bg-white border border-slate-300 hover:bg-slate-100 text-slate-700 text-[11px] font-bold inline-flex items-center gap-1"
+                >
+                  <ImagePlus className="w-3.5 h-3.5 text-red-600" />
+                  Galeri
+                </button>
+                {photoDataUrl && (
+                  <button
+                    type="button"
+                    onClick={() => setPhotoDataUrl('')}
+                    className="min-h-[36px] px-2.5 rounded-lg bg-white border border-red-200 text-red-600 hover:bg-red-50 text-[11px] font-bold inline-flex items-center gap-1"
+                  >
+                    <Trash2 className="w-3.5 h-3.5" />
+                    Hapus
+                  </button>
+                )}
+              </div>
+              {photoLoading && (
+                <p className="text-[11px] text-slate-500 inline-flex items-center gap-1">
+                  <Loader2 className="w-3 h-3 animate-spin text-red-600" />
+                  Mengompres foto...
+                </p>
+              )}
+              <input
+                ref={cameraPhotoRef}
+                type="file"
+                accept="image/*"
+                capture="environment"
+                className="hidden"
+                onChange={async (e) => {
+                  const file = e.target.files?.[0];
+                  e.target.value = '';
+                  if (!file) return;
+                  setErrorMsg(null);
+                  setPhotoLoading(true);
+                  try {
+                    const url = await compressProductPhoto(file);
+                    setPhotoDataUrl(url);
+                  } catch (err) {
+                    setErrorMsg(err instanceof Error ? err.message : 'Gagal memproses foto.');
+                  } finally {
+                    setPhotoLoading(false);
+                  }
+                }}
+              />
+              <input
+                ref={galleryPhotoRef}
+                type="file"
+                accept="image/*"
+                className="hidden"
+                onChange={async (e) => {
+                  const file = e.target.files?.[0];
+                  e.target.value = '';
+                  if (!file) return;
+                  setErrorMsg(null);
+                  setPhotoLoading(true);
+                  try {
+                    const url = await compressProductPhoto(file);
+                    setPhotoDataUrl(url);
+                  } catch (err) {
+                    setErrorMsg(err instanceof Error ? err.message : 'Gagal memproses foto.');
+                  } finally {
+                    setPhotoLoading(false);
+                  }
+                }}
+              />
+            </div>
+          </div>
 
           <div>
             <label className="block text-xs font-semibold text-slate-700 mb-1.5">
