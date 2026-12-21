@@ -31,6 +31,7 @@ import { ProductFormModal } from './components/ProductFormModal';
 import { ProductsView } from './components/ProductsView';
 import { PWAInstallButton } from './components/PWAInstallButton';
 import { SalesView } from './components/SalesView';
+import { SplashScreen } from './components/SplashScreen';
 import { auth } from './firebase';
 import { isEmailAllowed, UNAUTHORIZED_EMAIL_MESSAGE } from './config/allowedEmails';
 import { ImportedProductRow } from './lib/excelUtils';
@@ -88,7 +89,15 @@ import {
 } from './types';
 
 function AppContent() {
+  const [showSplash, setShowSplash] = useState(true);
   const [authReady, setAuthReady] = useState(false);
+
+  useEffect(() => {
+    const timer = window.setTimeout(() => {
+      setShowSplash(false);
+    }, 2000);
+    return () => window.clearTimeout(timer);
+  }, []);
   const [user, setUser] = useState<User | null>(null);
   const [accountAccess, setAccountAccess] = useState<AccountAccess | null>(null);
   const [previewName, setPreviewName] = useState<string>(() =>
@@ -456,16 +465,8 @@ function AppContent() {
     setActiveTab('dashboard');
   };
 
-  if (!authReady) {
-    return (
-      <div className="min-h-screen bg-white flex flex-col items-center justify-center p-4">
-        <div className="w-12 h-12 rounded-2xl bg-red-600 text-white flex items-center justify-center mb-3 animate-pulse">
-          <Store className="w-6 h-6" />
-        </div>
-        <p className="text-sm font-bold text-slate-900">KDKMP GLAGAHARUM</p>
-        <p className="text-xs text-slate-500 mt-1">Memuat sesi aplikasi...</p>
-      </div>
-    );
+  if (showSplash || !authReady) {
+    return <SplashScreen />;
   }
 
   return (

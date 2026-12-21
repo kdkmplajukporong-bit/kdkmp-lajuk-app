@@ -11,7 +11,7 @@ import {
   updateProfile,
   User,
 } from 'firebase/auth';
-import { AlertCircle, ArrowLeft, CheckCircle2, Eye, EyeOff, Lock, LogOut, Mail, RefreshCw, ShieldCheck, Store } from 'lucide-react';
+import { AlertCircle, ArrowLeft, CheckCircle2, Eye, EyeOff, Lock, LogOut, Mail, RefreshCw, ShieldCheck } from 'lucide-react';
 import { isEmailAllowed, UNAUTHORIZED_EMAIL_MESSAGE } from '../config/allowedEmails';
 import { auth, firebaseProjectId } from '../firebase';
 import { DEACTIVATED_ACCOUNT_MESSAGE, getMyAccountAccess } from '../services/accountService';
@@ -243,8 +243,13 @@ export const LoginView: React.FC<LoginViewProps> = ({
       <div className="w-full max-w-md bg-white rounded-3xl border border-slate-200 shadow-sm overflow-hidden">
         {/* Red & White Brand Banner */}
         <div className="bg-red-600 px-6 py-7 text-white text-center">
-          <div className="w-14 h-14 mx-auto mb-3 rounded-2xl bg-white text-red-600 flex items-center justify-center shadow-sm">
-            <Store className="w-7 h-7" />
+          <div className="w-24 h-24 sm:w-28 sm:h-28 mx-auto mb-3 flex items-center justify-center">
+            <img
+              src="/logo-kdkmp.png"
+              alt="Logo KDKMP Glagaharum"
+              className="w-full h-full object-contain rounded-full shadow-md select-none"
+              draggable={false}
+            />
           </div>
           <h1 className="text-xl font-extrabold tracking-tight">KDKMP GLAGAHARUM</h1>
           <p className="text-xs text-red-100 mt-1">Sistem Stok Barang &amp; Penjualan</p>

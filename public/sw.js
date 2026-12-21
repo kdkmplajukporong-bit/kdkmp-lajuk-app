@@ -1,7 +1,9 @@
-const CACHE_NAME = 'kdkmp-glagaharum-shell-v1';
+const CACHE_NAME = 'kdkmp-glagaharum-shell-v2';
 const APP_SHELL_URLS = [
   '/',
   '/manifest.json',
+  '/logo-kdkmp.png',
+  '/favicon.png',
   '/icon-192.png',
   '/icon-512.png',
   '/maskable-512.png',
