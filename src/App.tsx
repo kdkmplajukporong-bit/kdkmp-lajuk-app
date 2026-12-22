@@ -238,6 +238,7 @@ function AppContent() {
       setAccountAccess(access);
       setUser(currentUser);
       setAuthReady(true);
+      putarSuaraSambutan();
     });
     return () => {
       active = false;
