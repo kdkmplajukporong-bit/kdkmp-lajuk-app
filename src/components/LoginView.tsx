@@ -160,6 +160,7 @@ export const LoginView: React.FC<LoginViewProps> = ({
           return;
         }
       }
+      putarSuaraSambutan() ;
       onNotify('success', 'Berhasil masuk dengan akun Google.');
     } catch (err) {
       setErrorMsg(mapAuthError(err));
