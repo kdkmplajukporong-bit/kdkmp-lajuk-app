@@ -89,7 +89,7 @@ export function resetPreviewSpeechSession(): void {
  * Jika gagal diputar, gagal secara diam-diam agar aplikasi tetap berjalan normal.
  */
 export function putarSuaraSambutan(): void {
- return; if (typeof window === 'undefined' || typeof Audio === 'undefined') return;
+  if (typeof window === 'undefined' || typeof Audio === 'undefined') return;
   try {
     if (activeAudio) {
       activeAudio.pause();
