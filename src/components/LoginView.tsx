@@ -112,6 +112,7 @@ export const LoginView: React.FC<LoginViewProps> = ({
             return;
           }
         }
+        putarSuaraSambutan() ;
         onNotify('success', 'Berhasil masuk ke akun.');
       } else {
         if (!isEmailAllowed(email.trim())) {
